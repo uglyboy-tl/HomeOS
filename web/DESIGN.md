@@ -74,6 +74,9 @@
 
 ## 4. 页面结构与代码
 
+MPA，没有壳：每页是完整独立的 HTML，能单独打开、能拷走、坏了只坏自己；代价是换页丢内存态，
+要留的写 `localStorage`。
+
 ```
 web/
   home.html  mijia.html  agent.html     固定页（人写，路由在 app/routes/pages.py 的 FIXED）
@@ -82,9 +85,15 @@ web/
   assets/icons.svg  page.template.html  assets/vendor/（第三方本地副本，只有 Alpine）
 ```
 
+新增一页：`pages/<slug>/index.html`（照 `assets/page.template.html` 起手）+ `pages/<slug>/meta.json`：
+`slug` 用小写字母、数字、短横线，定了别改（地址会变）；`title` 是首页格子上的字；
+`icon` 取 `assets/icons.svg` 里已有的 symbol 名；`order` 数字小的排在前面。写完不用登记，首页自己会长出格子。
+
 - 语义优先：跳转用 `<a href>`，动作用 `<button type="button">`，选中用 `aria-current="true"`（容器 `role="group"` + `aria-label`），真禁用用原生 `disabled`。写一半的 `role` 比不写更糟。
 - 监听挂容器、用 `e.target.closest()` 分发：页面会重绘，逐个绑必然漏。
 - 视口：`min-height: 100dvh`、底部留 `max(var(--gap), env(safe-area-inset-bottom, 0px))`、不写 `user-scalable=no`。
+- 页面里的请求写相对路径（`fetch('/api/mijia/values?ids=…')`）：页面在设备上打开，写 `127.0.0.1` 或
+  `localhost` 会指向设备自己；`http://127.0.0.1:8080` 只在你于容器里自查接口时用。
 - 静态资源改动时给 HTML 里的引用加 `?v=N`（EinkBro 对子资源缓存极顽固）。
 
 **什么时候可以用 Alpine**：只有当页面需要"响应式列表 + 局部状态"时才引（固定页、本地副本）。纯追加内容用原生 DOM。
