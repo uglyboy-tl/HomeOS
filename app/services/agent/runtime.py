@@ -7,9 +7,11 @@ import contextlib
 import json
 import logging
 import os
+import re
 import time
 from collections import deque
 from collections.abc import AsyncIterator
+from datetime import datetime
 
 from ... import config
 from ...lib import health, shutdown
@@ -116,6 +118,71 @@ async def _query_or_empty(command, timeout: float = 2.0) -> dict:
             return await command()
     except (rpc.PiError, TimeoutError):
         return {}
+
+
+API_SKIP = (
+    "/api/agent",  # 自己就是它，不需要再告诉模型
+    "/api/ready",
+    "/api/info/agent",  # 排障用，写页面用不上
+    "/api/mpd/settings",
+    "/api/mpd/library",
+    "/api/mpd/queue/",  # 上一首/下一首：页面不做播放控制台
+)
+_api_digest = ""
+
+
+def _fields(spec: dict, op: dict) -> str:
+    """参数名（可选的带 `?`）：`(id,on)` 与 `(ids?)` 的差别让模型知道哪个能省。"""
+    names = [
+        p["name"] + ("" if p.get("required") else "?")
+        for p in op.get("parameters", [])
+        if p.get("in") in ("query", "path")
+    ]
+    body = (op.get("requestBody") or {}).get("content", {}).get("application/json")
+    if body:
+        schema = body.get("schema") or {}
+        ref = schema.get("$ref")
+        if ref:
+            schema = spec["components"]["schemas"].get(ref.rsplit("/", 1)[-1], {})
+        names += schema.get("required") or []
+    return f"({','.join(names)})" if names else ""
+
+
+def api_digest() -> str:
+    """一行一个端点的接口目录（只给能写页面的模式）；描述取首个短句，括号里的一律不算。"""
+    global _api_digest
+    if not _api_digest:
+        from ...main import app  # 延迟导入：main 自己会 import 本模块
+
+        spec = app.openapi()
+        lines = []
+        for path, ops in spec["paths"].items():
+            if not path.startswith("/api/") or path.startswith(API_SKIP):
+                continue
+            op = next(iter(ops.values()))
+            doc = op.get("description") or ""
+            brief = re.split(r"[。；：，]", re.sub(r"（[^）]*）|\([^)]*\)", "", doc))[0].strip()
+            methods = "/".join(m.upper() for m in ops)
+            lines.append(f"{methods} {path}{_fields(spec, op)} — {brief[:28]}")
+        _api_digest = "\n".join(lines)
+    return _api_digest
+
+
+def live_context(with_api: bool = False, now: datetime | None = None) -> str:
+    """拉起 pi 时算一次的实时事实；只写日期——精确到分钟会让 prompt cache 天天失效。
+
+    `<env>` 与 `<api>` 是事实（今天几号、能调什么），和上面自己的规则区分开；不写这层标签模型会把
+    接口清单当成又一串要求。"""
+    moment = now or datetime.now()
+    env = f"<env>今天：{moment:%Y-%m-%d}（周{'一二三四五六日'[moment.weekday()]}）</env>"
+    if not with_api:
+        return env
+    hint = (
+        "要某个接口的细节（可选字段、取值域、返回）：把上面的路径填进\n"
+        "GET http://127.0.0.1:8080/api/openapi.json?path=<路径>\n"
+        "只回那一个接口；不填 path 会回整份 2.3 万字符。"
+    )
+    return f"{env}\n\n<api>\n{api_digest()}\n\n{hint}\n</api>"
 
 
 def _friendly(error: str) -> str:
@@ -427,8 +494,9 @@ class Conversation:
             await client.close()  # 崩溃/退出过的客户端也要关，否则管道等 GC
         spec = rpc.LaunchSpec(
             tools=self.mode.tools,
-            prompt=self.mode.prompt,
-            append=self._shared,
+            # 都是追加：身份段（全局）→ 模式规则（项目级）→ 实时事实
+            # 实时段取的是进程拉起那一刻；常驻进程会变旧，要每轮都新就改成 pi 扩展注入
+            appends=(self._shared, self.mode.prompt, live_context("write" in self.mode.tools)),
             thinking=self.mode.thinking,
             session_id=self._session_id,
         )

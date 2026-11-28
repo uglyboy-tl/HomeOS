@@ -1,4 +1,4 @@
-"""模式表：config/agents.yaml（prompt/工具/思考档位）与 agents.md（公共前缀）。
+"""模式表：config/agents.yaml（prompt/工具/思考档位）与 APPEND_SYSTEM.md（公共追加段）。
 
 只读文件、只做校验与缓存；问题收集成 problems 交给 /info，不拦启动。"""
 
@@ -16,8 +16,9 @@ from ... import config
 log = logging.getLogger("homeos.agents")
 
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
-# pi 的内置工具名。不给 bash 是刻意的：页面模式不需要任意命令
-TOOLS = frozenset({"read", "write", "edit", "grep", "find", "ls", "bash"})
+# pi 的内置工具名 + docker/pi-ext/web-search 的联网工具。bash 在白名单里，但当前没有模式启用它：
+# 一给就没有文件路径约束了，只剩 cc-safety-net 的 deny_paths。
+TOOLS = frozenset({"read", "write", "edit", "grep", "find", "ls", "bash", "search", "fetch"})
 THINKING = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
@@ -117,7 +118,7 @@ def catalog() -> Catalog:
     """当前模式表；文件没变就用缓存（每个请求都会来问一次）。"""
     global _cached
     yml = config.CONFIG_DIR / "agents.yaml"
-    md = config.CONFIG_DIR / "agents.md"
+    md = config.CONFIG_DIR / "APPEND_SYSTEM.md"
     key = (stamp(yml), stamp(md))
     if _cached is not None and _cached[0] == key:
         return _cached[1]

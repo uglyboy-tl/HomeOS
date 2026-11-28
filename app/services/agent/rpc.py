@@ -115,21 +115,20 @@ class LaunchSpec:
     """启动一条会话的全部差异项；扩展、cwd、env 由客户端统一加。"""
 
     tools: tuple[str, ...] = ()
-    prompt: str = ""
-    append: str = ""
+    appends: tuple[
+        str, ...
+    ] = ()  # --append-system-prompt 可重复，按顺序追加；不用 --system-prompt（那是替换）
     thinking: str = "off"
     session_id: str = ""
 
     def argv(self) -> list[str]:
-        argv = [config.PI_BIN, "--mode", "rpc", *extension_args()]
+        argv = [config.PI_BIN, "--mode", "rpc", "--no-context-files", *extension_args()]
         argv += ["--session-dir", str(config.PI_SESSION_DIR)]
         if self.session_id:
             argv += ["--session-id", self.session_id]
         argv += ["--tools", ",".join(self.tools)] if self.tools else ["--no-tools"]
-        if self.prompt:
-            argv += ["--system-prompt", self.prompt]
-        if self.append:
-            argv += ["--append-system-prompt", self.append]
+        for text in self.appends:
+            argv += ["--append-system-prompt", text]
         if self.thinking:
             argv += ["--thinking", self.thinking]
         return argv

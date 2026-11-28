@@ -14,7 +14,7 @@ FILES = (
     "homeos.yaml",
     "mijia.yaml",
     "agents.yaml",
-    "agents.md",
+    "APPEND_SYSTEM.md",
     "pi-models.json",
     "pi-settings.json",
 )

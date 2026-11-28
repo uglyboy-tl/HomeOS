@@ -14,14 +14,16 @@ def _run(coro):
 
 def test_launch_spec_without_session_has_no_session_id(monkeypatch):
     monkeypatch.setattr(config, "PI_EXTENSIONS", [])
-    argv = rpc.LaunchSpec(tools=(), prompt="p", append="a", thinking="off").argv()
+    argv = rpc.LaunchSpec(tools=(), appends=("shared", "mode"), thinking="off").argv()
     assert argv[:3] == [config.PI_BIN, "--mode", "rpc"]
     assert "--no-session" not in argv  # 常驻会话不落盘是靠 --session-dir 决定的
     assert argv[argv.index("--session-dir") + 1] == str(config.PI_SESSION_DIR)
     assert "--session-id" not in argv
     assert "--no-tools" in argv
-    assert argv[argv.index("--system-prompt") + 1] == "p"
-    assert argv[argv.index("--append-system-prompt") + 1] == "a"
+    assert "--no-context-files" in argv  # 不把仓库/家目录的 AGENTS.md 灌进去
+    assert "--system-prompt" not in argv  # 替换位不用：会连带丢掉 pi 自带的 tools/rules
+    appended = [argv[i + 1] for i, item in enumerate(argv) if item == "--append-system-prompt"]
+    assert appended == ["shared", "mode"]
     assert argv[argv.index("--thinking") + 1] == "off"
 
 

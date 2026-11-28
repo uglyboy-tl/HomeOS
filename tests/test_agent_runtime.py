@@ -18,6 +18,27 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+def test_live_context_carries_the_date():
+    """开进程时偷偷加一段实时事实；chat 模式只要日期。"""
+    from datetime import datetime
+
+    when = datetime(2026, 11, 29, 6, 5)
+    assert runtime_module.live_context(now=when) == "<env>今天：2026-11-29（周日）</env>"
+
+
+def test_live_context_adds_a_compact_api_digest():
+    """要写页面的模式多拿一份接口目录：从 openapi 生成，一行一个，必填字段带上（能直接调）。"""
+    text = runtime_module.live_context(with_api=True)
+    assert text.count("<env>") == 1 and "<api>" in text  # 事实段与规则段分开
+    assert "GET /api/mijia/values(ids?) — 按设备 id 给值" in text  # 可选参数带 ?
+    assert "PUT /api/mijia/power(id,on) —" in text
+    assert "POST /api/mpd/queue/next" not in text  # 播放控制不进货架
+    digest = runtime_module.api_digest()
+    assert "openapi.json" not in digest  # 它自己不进目录
+    assert "/pages/" not in digest and "GET / — " not in digest  # 页面路由不是接口
+    assert len(text) < 1200  # 预算：比整份 spec（2.3 万）小两个数量级
+
+
 async def _start() -> agent.Runtime:
     runtime = agent.Runtime()
     await runtime.startup()

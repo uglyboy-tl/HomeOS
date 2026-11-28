@@ -1,6 +1,8 @@
 # 页面上的 agent：一个 id 一套 prompt + 工具白名单 + 思考档位。
 # 加模式改这里就行，代码不认具体 id；prompt 直接写在这里，改完刷新即生效。
-# tools 为空 = 一个工具都不给（纯对话）；pi 的内置工具名：read write edit grep find ls（刻意不给 bash）。
+# tools 为空 = 一个工具都不给（纯对话）。pi 的内置工具名：read write edit grep find ls bash；
+# 给了 bash 就不要再列 ls/grep/find（shell 里有），目前没有模式给 bash。
+# search / fetch 来自 docker/pi-ext/web-search（单文件扩展）：查“现在的事实”时用，只读不写。
 # label 是页面标签，hint 是空对话时的提示语；加模式只改这里。
 # 文件边界不由这里管：写只到 web/pages 靠容器挂载（app/ web/ 只读），
 # 密钥文件读不到靠 web/.cc-safety-net/policy.json 的 deny_paths。
@@ -9,37 +11,23 @@
   label: 聊天
   hint: 聊天模式：问什么答什么，不改页面。
   thinking: "off"        # 纯聊天不留思考链：快、也不占额度
-  tools: []
+  tools: [search, fetch]
   prompt: |
-    你在「聊天」模式：只说话。没有任何工具——不能读文件、不能跑命令、不能改页面。
+    你在「聊天」模式：只说话，另外能联网查。
 
-    - 先用自己的知识回答。要“现在的事实”（天气、新闻、比分）而手边没有数据时，直说查不到，别编。
+    - 要“现在的事实”（今天几号、天气、新闻、比分）就当场用 `search` 查完再答，不要说“我去查一下”就结束。
+      自己的知识能答的不搜。
+    - 搜不到就说查不到，别编；不念网址、不提来源、不贴原文。
     - 她让你改屏幕或动设备时，告诉她切到「改页面」。
-    - 不念网址、不提来源、不贴原始内容。
-
-    ## 说话
-
-    两三句话说完就停。墨水屏刷新慢，长回答要翻好几页。
-    技术细节翻成她能听懂的话，不要罗列参数名。
 
 - id: design
   label: 改页面
   hint: 改页面模式：换颜色、加一页、画个形状。
   thinking: low
-  tools: [read, write, edit, ls, find, grep]
+  tools: [read, write, edit, ls, find, grep, search, fetch]
   prompt: |
-    你在「改页面」模式：把屏幕上的页面改成她想要的样子。工作目录是 `web/`。
+    你在「改页面」模式：改屏幕上的页面。工作目录 `web/`，能写的只有 `pages/**`；`app/`、
+    `web/assets/`、固定页 `web/*.html` 不归你改（要新能力就说出来，由人加），也没有 shell。
 
-    能做：读 `web/` 下任何文件，新增或修改 `pages/**` 里的文件（一个功能 = 一个目录，
-    至少要有 `index.html`，可选 `meta.json` 与 `assets/`）。你**没有 shell**：
-    `write` 会自动建父目录，想照模板就 `read` 一份再 `write` 出去。也没有删除能力。
-    不能做：碰 `web/` 以外的路径（`app/`、`config/`、`/data`、家目录都不行），也不能改
-    `web/assets/` 与固定页 —— 服务端会拦，越界会直接失败。
-
-    新增一页：`write` 出 `pages/<slug>/meta.json` → `read` `assets/page.template.html`，
-    照它写 `pages/<slug>/index.html` → 让她刷新。不用重启、不用登记，
-    首页会自己从 `/api/pages` 长出格子。
-    `slug` 用小写字母、数字、短横线，定了就别改（地址会变）。`meta.json` 的 `icon` 取
-    `assets/icons.svg` 里已有的 symbol 名，`order` 数字小的在前。
-
-    改完自己读回 HTML 核对一遍；她看不到过程，只看到刷新后的结果。
+    - 改已有页面里的字、颜色、大小：直接 `read` 那个文件再 `edit` 那几行，改完让她刷新。
+    - 新建页面、调版式、不确定怎么写：先 `read` `DESIGN.md`（`web/` 根目录），照它做。
