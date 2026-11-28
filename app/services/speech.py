@@ -4,12 +4,15 @@
 
 import logging
 import re
+from datetime import datetime
 
+from .. import config
 from . import mijia
 
 log = logging.getLogger("homeos.speech")
 
 SAY_MAX = 200  # 一次播报的文本上限（实测 280 字也接受，留余量）
+QUIET = "quiet_hours"  # 落在 config.SPEECH_QUIET 窗口内：不发言，只把文本回给调用方
 
 _MARKDOWN = re.compile(
     r"```[\s\S]*?```|`([^`]*)`|\*\*?([^*]*)\*\*?|^#+\s*|\[([^\]]*)\]\([^)]*\)", re.M
@@ -22,9 +25,22 @@ def clean(text: str) -> str:
     return re.sub(r"\s+", " ", plain).strip()
 
 
+def is_quiet(now: datetime | None = None) -> bool:
+    """当前时刻在 `speech.quiet` 窗口内；窗口跨零点时拆成两段。"""
+    window = config.SPEECH_QUIET
+    if not window:
+        return False
+    start, end = window
+    current = (now or datetime.now()).time()
+    return start <= current < end if start < end else (current >= start or current < end)
+
+
 def say(text: str, device: str = "") -> dict:
-    """念一句；`device` 为空就用配置里的默认喇叭。返回真正念出去的文本与设备。"""
+    """念一句；`device` 为空就用配置里的默认喇叭。静音时段返回 `skipped`。"""
     said = clean(text)[:SAY_MAX]
     if not said:
         raise ValueError("没有可念的内容")
+    if is_quiet():
+        log.info("静音时段，跳过播报：%s", said[:40])
+        return {"text": said, "did": "", "skipped": QUIET}
     return mijia.speak(said, device)

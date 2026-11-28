@@ -16,6 +16,7 @@ TOUCHED = (
     "ASR_HOST",
     "ASR_KEY",
     "ASR_LANG",
+    "SPEECH_QUIET",
     "TOKEN",
     "CONFIG_DIR",
     "MIJIA_CONFIG",
@@ -88,6 +89,21 @@ def test_env_overrides_yaml_key(cfgdir, monkeypatch):
     monkeypatch.delenv("AZURE_SPEECH_KEY")
     config._apply()
     assert config.ASR_KEY == "from-yaml"
+
+
+def test_quiet_window_parsing(cfgdir):
+    (cfgdir / "homeos.yaml").write_text('speech: {quiet: "22:00-07:00"}\n')
+    config._apply()
+    window = config.SPEECH_QUIET
+    assert window is not None and (window[0].hour, window[1].hour) == (22, 7)
+    (cfgdir / "homeos.yaml").write_text('speech: {quiet: "22点-7点"}\n')
+    config._apply()
+    assert config.SPEECH_QUIET is None
+    assert any("speech.quiet" in problem for problem in config.PROBLEMS)
+    (cfgdir / "homeos.yaml").write_text('speech: {quiet: "08:00-08:00"}\n')
+    config._apply()
+    assert config.SPEECH_QUIET is None  # 零长度窗口不代表任何时段，不静音
+    assert any("起止都是" in problem for problem in config.PROBLEMS)
 
 
 def test_broken_yaml_falls_back_to_defaults(cfgdir):

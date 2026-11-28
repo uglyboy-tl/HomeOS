@@ -1,7 +1,10 @@
 """播报能力层：把机器文本变成念得出来的句子，再交给设备。"""
 
+from datetime import datetime, time
+
 import pytest
 
+from app import config
 from app.services import mijia, speech
 
 
@@ -36,6 +39,39 @@ def test_long_text_is_truncated(speaker):
 def test_device_is_passed_through(speaker):
     speech.say("该睡觉了", "380623598")
     assert speaker == {"text": "该睡觉了", "device": "380623598"}
+
+
+class _AtNight(datetime):
+    """把 `datetime.now()` 钉在 23:30：静音逻辑不能跟着跑测试的钟点变。"""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 11, 28, 23, 30)
+
+
+@pytest.fixture
+def night(monkeypatch):
+    monkeypatch.setattr(config, "SPEECH_QUIET", (time(22, 0), time(7, 0)))
+    monkeypatch.setattr(speech, "datetime", _AtNight)
+
+
+def test_quiet_window_skips_the_speaker(speaker, night):
+    out = speech.say("该睡觉了")
+    assert out == {"text": "该睡觉了", "did": "", "skipped": speech.QUIET}
+    assert speaker == {}
+
+
+def test_quiet_window_crosses_midnight(night):
+    assert speech.is_quiet(datetime(2026, 11, 28, 23, 30))
+    assert speech.is_quiet(datetime(2026, 11, 29, 6, 59))
+    assert not speech.is_quiet(datetime(2026, 11, 29, 7, 0))
+    assert not speech.is_quiet(datetime(2026, 11, 29, 21, 59))
+
+
+def test_no_window_speaks_anytime(speaker, monkeypatch):
+    monkeypatch.setattr(config, "SPEECH_QUIET", None)
+    speech.say("早上好")
+    assert speaker["text"] == "早上好"
 
 
 def test_empty_text_is_rejected(speaker):

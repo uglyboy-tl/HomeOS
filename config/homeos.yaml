@@ -18,3 +18,6 @@ azure_asr:
   endpoint: "eastasia.stt.speech.microsoft.com" # 区域域名，不带 wss://
   api_key: ""
   lang: "zh-CN" # 只认完整 locale，裸 zh 会 400
+
+speech:
+  quiet: "20:00-07:00" # 不播报的时段（跨零点照写）；留空 = 全天可播

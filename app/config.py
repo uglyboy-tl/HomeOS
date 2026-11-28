@@ -5,6 +5,7 @@
 import logging
 import os
 import re
+from datetime import time
 from pathlib import Path
 
 import yaml
@@ -95,11 +96,16 @@ class AzureAsr(_Section):
     lang: str = "zh-CN"  # Azure 只认完整 locale，裸 zh 会 400
 
 
+class Speech(_Section):
+    quiet: str = ""  # "22:00-07:00" 的静音窗口；跨零点照写，留空全天可播
+
+
 class Services(_Section):
     gotify: Gotify = Field(default_factory=Gotify)
     beszel: Beszel = Field(default_factory=Beszel)
     mpd: Mpd = Field(default_factory=Mpd)
     azure_asr: AzureAsr = Field(default_factory=AzureAsr)
+    speech: Speech = Field(default_factory=Speech)
 
 
 def _read_yaml() -> object:
@@ -184,9 +190,24 @@ def _host(endpoint: str) -> str:
     return endpoint.removeprefix("https://").removeprefix("wss://").rstrip("/")
 
 
+def _quiet_window(spec: str) -> tuple[time, time] | None:
+    """`20:00-07:00` → 窗口；写错或起止相等记一条问题并当全天可播。"""
+    if not spec.strip():
+        return None
+    try:
+        start, end = (time.fromisoformat(part.strip()) for part in spec.split("-"))
+    except ValueError:
+        PROBLEMS.append(f"speech.quiet 要写成 20:00-07:00，现在是 {spec!r}，已忽略")
+        return None
+    if start == end:
+        PROBLEMS.append(f"speech.quiet 的起止都是 {start}，无法表示时段，已忽略")
+        return None
+    return start, end
+
+
 def _apply() -> None:
     global GOTIFY_URL, GOTIFY_TOKEN, BESZEL_URL, BESZEL_USER, BESZEL_PASSWORD, MPD_HOST, MPD_PORT
-    global ASR_HOST, ASR_KEY, ASR_LANG, TOKEN
+    global ASR_HOST, ASR_KEY, ASR_LANG, SPEECH_QUIET, TOKEN
     PROBLEMS.clear()
     services = _services()
 
@@ -200,6 +221,7 @@ def _apply() -> None:
     ASR_HOST = _host(services.azure_asr.endpoint)
     ASR_LANG = services.azure_asr.lang
     ASR_KEY = _env("AZURE_SPEECH_KEY", services.azure_asr.api_key)
+    SPEECH_QUIET = _quiet_window(services.speech.quiet)
 
     TOKEN = _read_token()
     # 空 = 生产全关（DEV 放行）；只收 [A-Za-z0-9_-]，它要拼进 Set-Cookie

@@ -58,6 +58,7 @@ AGENTS_YAML = """
 def _dev_defaults(monkeypatch):
     monkeypatch.setattr(config, "DEV", True)
     monkeypatch.setattr(config, "TOKEN", "")
+    monkeypatch.setattr(config, "SPEECH_QUIET", None)  # 跟着钟点走，不锁住会让用例结果随时间变
     for name, value in CONFIGURED.items():
         monkeypatch.setattr(config, name, value)
 
@@ -177,7 +178,7 @@ def _agent_env(tmp_path, monkeypatch):
     root = tmp_path / "agent-config"
     root.mkdir()
     (root / "agents.yaml").write_text(AGENTS_YAML, encoding="utf-8")
-    (root / "agents.md").write_text("公共前缀。", encoding="utf-8")
+    (root / "APPEND_SYSTEM.md").write_text("公共前缀。", encoding="utf-8")
     (root / "pi-settings.json").write_text(
         '{"defaultProvider": "fake", "defaultModel": "fake-1", "defaultThinkingLevel": "off"}',
         encoding="utf-8",

@@ -22,7 +22,7 @@ class SayReq(BaseModel):
 
 @router.post("/api/speech")
 def api_say(req: SayReq) -> dict:
-    """念一句；返回真正念出去的文本与被用的设备。"""
+    """念一句；返回真正念出去的文本与被用的设备。静音时段返回 `skipped: quiet_hours`，`did` 空。"""
     if not req.text.strip():
         raise ApiError(400, "bad_input", "文本是空的")
     try:
@@ -34,6 +34,8 @@ def api_say(req: SayReq) -> dict:
         raise health.failing("mijia.cloud", e) from e
     except ValueError as e:
         raise ApiError(400, "bad_input", str(e)) from e
+    if out.get("skipped"):  # 静音时段：没真念，不拿它当上游可用性的证据
+        return out
     health.note("mijia.cloud", True)
     log.info("speech %d 字 did=%s", len(out["text"]), out["did"])
     return out
