@@ -39,5 +39,5 @@ def api_mijia_devices() -> dict:
 
 @router.get("/api/info/pages")
 def api_pages() -> list:
-    """功能页清单。"""
+    """功能页清单（slug/title/icon/order）：首页按它长格子。"""
     return scan.features()

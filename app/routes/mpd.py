@@ -80,11 +80,13 @@ def api_playback(req: PlaybackReq) -> dict:
 
 @router.post("/api/mpd/queue/next")
 def api_next() -> dict:
+    """跳到下一首；返回播放状态（与 `/api/mpd/state` 同形）。"""
     return _call(mpd.queue_next)
 
 
 @router.post("/api/mpd/queue/prev")
 def api_prev() -> dict:
+    """回到上一首；返回播放状态。"""
     return _call(mpd.queue_prev)
 
 

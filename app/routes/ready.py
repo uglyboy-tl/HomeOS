@@ -7,4 +7,5 @@ router = APIRouter(tags=["health"])
 
 @router.get("/api/ready")
 def ready():
+    """健康检查：进程活着就 200，不认证。"""
     return {"ok": True}

@@ -80,7 +80,7 @@ async def api_ask(req: AskReq) -> dict:
 
 @router.post("/api/agent/prompt", dependencies=health.deps("agent"))
 async def api_prompt(req: PromptReq) -> dict:
-    """起一轮；上一轮没结束就 409。"""
+    """起一轮；返回本轮快照（跟后续看 `/api/agent/stream`）；上一轮没结束就 409。"""
     text = req.text.strip()
     if not text:
         raise ApiError(400, "bad_input", "内容是空的")
