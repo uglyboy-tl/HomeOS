@@ -62,3 +62,19 @@ def require_auth(
         "需要认证：带 X-HomeOS-Token 或先打开一次页面",
         {"WWW-Authenticate": "HomeOS-Token"},
     )
+
+
+LOOPBACK = {"127.0.0.1", "::1"}
+FORWARDED = ("x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "forwarded")
+
+
+def local_or_token(
+    request: HTTPConnection,
+    authorization: str = Header(default=""),
+    x_homeos_token: str = Header(default=""),
+) -> None:
+    """容器自己的进程（含 agent 子进程）绕认证读接口说明；外部照旧要令牌。"""
+    forwarded = any(name in request.headers for name in FORWARDED)
+    if request.client and request.client.host in LOOPBACK and not forwarded:
+        return
+    require_auth(request, authorization, x_homeos_token)

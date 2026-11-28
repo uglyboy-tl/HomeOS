@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI
 
 from . import config
 from .lib import errors, headers, health, logs, shutdown, sockets
-from .lib.security import require_auth
+from .lib.security import local_or_token, require_auth
 from .routes import agent, asr, info, metrics, mijia, mpd, notify, pages, ready, speech
 from .services import agent as agent_service
 
@@ -67,8 +67,19 @@ def _install_routers(app: FastAPI) -> None:
         api.include_router(router)
     app.include_router(ready.router)
     app.include_router(api)
-    # 兜底的静态路由必须在最后：它带 /{name} 这种宽匹配
-    app.include_router(pages.router)
+    app.include_router(pages.router)  # 兜底：/{name} 是宽匹配，必须在最后
+
+    # 容器自己的进程（含 agent）读得到接口说明，外部仍要令牌
+    @app.get("/api/openapi.json", dependencies=[Depends(local_or_token)], include_in_schema=False)
+    def api_openapi(path: str = "") -> dict:
+        """接口清单：只含 /api/ 下的路径；给 `path` 就只回那一段，不给会回整份 2.3 万字符。"""
+        spec = app.openapi()
+        paths = {name: ops for name, ops in spec["paths"].items() if name.startswith("/api/")}
+        if path:
+            if path not in paths:
+                raise errors.ApiError(404, "not_found", f"没有这个接口：{path}")
+            paths = {path: paths[path]}
+        return {**spec, "paths": paths}
 
 
 def create_app() -> FastAPI:

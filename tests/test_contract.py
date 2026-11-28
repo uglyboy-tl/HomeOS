@@ -88,7 +88,7 @@ def _page_routes() -> set[tuple[str, str]]:
 
 def test_api_route_inventory_is_intentional():
     """增删改接口必须是有意识的：页面、cron、其他程序都写死了这些路径。"""
-    assert _api_routes() == API_ROUTES, "接口清单变了：同步 web/、docs/ARCHITECTURE.md、NAS crontab"
+    assert _api_routes() == API_ROUTES, "接口清单变了：同步 web/、README 的接口段、NAS crontab"
 
 
 def test_page_route_inventory_is_stable():
@@ -107,6 +107,39 @@ def test_api_requires_token(method, path, monkeypatch):
 
 def test_ready_stays_open():
     assert TestClient(app).get("/api/ready").status_code == 200
+
+
+def test_openapi_spec_is_authed_and_api_only(monkeypatch):
+    """给 agent 与外部程序看的契约：要令牌，且只列 /api/ 下的路径。"""
+    monkeypatch.setattr(config, "TOKEN", "a" * 32)
+    monkeypatch.setattr(config, "DEV", False)
+    assert TestClient(app).get("/api/openapi.json").status_code == 401
+    spec = TestClient(app).get("/api/openapi.json", headers={"X-HomeOS-Token": "a" * 32}).json()
+    paths = set(spec["paths"])
+    assert paths and all(path.startswith("/api/") for path in paths)
+    assert "/api/mijia/values" in paths  # docstring 会跟着进 description，agent 靠它判断用哪个
+    assert spec["paths"]["/api/mijia/values"]["get"]["description"]
+
+
+def test_spec_supports_single_path_lookup():
+    """`?path=` 只回那一段（整份 23KB，模型拉不起）；不存在的路径要 404 而不是空对象。"""
+    one = TestClient(app).get("/api/openapi.json", params={"path": "/api/mijia/power"})
+    assert list(one.json()["paths"]) == ["/api/mijia/power"]
+    assert len(one.text) < len(TestClient(app).get("/api/openapi.json").text) / 4
+    missing = TestClient(app).get("/api/openapi.json", params={"path": "/api/nope"})
+    assert missing.status_code == 404 and missing.json()["error"]["code"] == "not_found"
+
+
+def test_spec_is_open_to_loopback_only(monkeypatch):
+    """容器内进程（含 agent）免令牌；带转发头就不算直连，防 XFF 冒充 127.0.0.1。"""
+    monkeypatch.setattr(config, "TOKEN", "a" * 32)
+    monkeypatch.setattr(config, "DEV", False)
+    inside = TestClient(app, client=("127.0.0.1", 5000))
+    assert inside.get("/api/openapi.json").status_code == 200
+    spoofed = inside.get("/api/openapi.json", headers={"X-Forwarded-For": "127.0.0.1"})
+    assert spoofed.status_code == 401
+    outside = TestClient(app, client=("192.168.1.9", 5000))
+    assert outside.get("/api/openapi.json").status_code == 401
 
 
 EXPECTED_CAPABILITIES = {
