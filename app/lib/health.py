@@ -1,6 +1,6 @@
 """能力可用性登记簿：静态配置检查 + 运行期可用性缓存。
 
-路由依赖只读缓存；真实调用后用 `note()` 回写。探测方式与阈值见 `docs/ARCHITECTURE.md`。"""
+路由依赖只读缓存，真实调用后用 `note()` 回写；冷却阈值就是本模块的 `COOLDOWN`。"""
 
 import asyncio
 import inspect

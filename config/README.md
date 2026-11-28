@@ -12,10 +12,13 @@
 | 文件 | 改完什么时候生效 |
 |---|---|
 | `mijia.yaml` | 下一次请求（按 mtime 重读） |
-| `agents.yaml` `agents.md` | 下一次请求就生效；**已起着的会话在下一轮开始时**用新 prompt 重建进程（同一会话 id，上下文不丢），日志有一行 |
+| `agents.yaml` `APPEND_SYSTEM.md` | 下一次请求就生效；**已起着的会话在下一轮开始时**用新 prompt 重建进程（同一会话 id，上下文不丢），日志有一行 |
 | `pi-models.json` `pi-settings.json` | 同上；软链到 `/data/pi/`，不用重启容器 |
 | `homeos.yaml` | 重启容器（服务接入信息只在启动时读一次） |
 | `server.token` | 重启容器 |
+
+从 `v0.3.4` 及更早升级上来时，`config/` 里可能还留着 `agents.md`：它已经改名 `APPEND_SYSTEM.md`，
+旧文件不会被读取，手动删掉即可。
 
 `cc-safety-net-policy.json` 是**源文件**：构建期被拷进镜像的只读层
 （`/app/web/.cc-safety-net/policy.json`），改它要重建镜像——运行时不读 `config/` 里的这份。
@@ -37,6 +40,8 @@ azure_asr:
   endpoint: "eastasia.stt.speech.microsoft.com"
   api_key: ""
   lang: "zh-CN"
+speech:
+  quiet: "20:00-07:00"
 ```
 
 | 键 | 说明 |
@@ -45,6 +50,7 @@ azure_asr:
 | `beszel.url` / `user` / `password` | 本机指标用；缺任一项该功能不可用 |
 | `mpd.host` / `port` | 无密码；`port` 留空 = 6600 |
 | `azure_asr.endpoint` / `api_key` / `lang` | `endpoint` 不带 `wss://`；`lang` 必须是完整 locale（裸 `zh` 会 400） |
+| `speech.quiet` | 不播报的时段，`"20:00-07:00"` 这种写法（跨零点照写，起止相等算写错）；留空 = 全天可播 |
 
 - **只有 `mpd.port`、`azure_asr.endpoint`、`azure_asr.lang` 有内置默认值**，删掉或留空回落到
   `app/config.py` 的 `DEFAULTS`；服务地址、账号、密码都必须写在文件里。
@@ -63,12 +69,21 @@ azure_asr:
 
 `--provider`/`--model` 不再走命令行，全部以这两个文件为准。
 
-## `agents.yaml` / `agents.md` — 页面上的模式
+## 联网检索
+
+`search` / `fetch` 来自 `docker/pi-ext/web-search/index.js`（零依赖，只走 Exa）：
+没配 key 请求公开 MCP 端点（匿名），配了 `EXA_API_KEY` 改走官方 REST。没有配置文件，要换 provider 得改扩展。
+
+## `agents.yaml` / `APPEND_SYSTEM.md` — 页面上的模式
+
+两段都以"追加"的方式进 system prompt（`--append-system-prompt`），顺序固定：`APPEND_SYSTEM.md` 在前、
+该模式的 `prompt` 在后；不用 `--system-prompt`，那样会连带丢掉 pi 自带的工具说明与规则。
 
 `agents.yaml` 一条一个模式：`id`、`label`、`hint`、`thinking`、`tools` 白名单、`prompt`。
-`agents.md` 是所有模式共用的工作区说明。加模式只改这两个文件，代码不认具体 id。
+`APPEND_SYSTEM.md` 是使用者身份与语气（跨模式不变）。加模式只改这两个文件，代码不认具体 id。
 
-`tools` 里的工具名就是 pi 的内置工具（`read write edit grep find ls`，`bash` 刻意不给改页面模式）。
+`tools` 里的工具名是 pi 的内置工具（`read write edit grep find ls`，`bash` 刻意不给改页面模式），
+或者扩展提供的工具：`search` / `fetch` 来自 `docker/pi-ext/web-search`（仓库里的单文件扩展，只读联网）。
 
 ## `mijia.yaml` — 米家设备表
 
