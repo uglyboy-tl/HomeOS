@@ -3,6 +3,7 @@
 #
 # pi 官方只发 glibc 包，而 alpine 是 musl：所以自己用 bun 交叉编一份 musl 目标（两个架构都能编）。
 # 代价是拿不到上游二进制与 sha256，只有版本号钉住；实测 chat/工具/扩展都正常。
+# 扩展（cc-safety-net）不钉版本：每次重建取当时 latest，不靠人维护。
 FROM oven/bun:1 AS pibin
 ARG PI_VERSION=1.7.0
 ARG TARGETARCH
@@ -21,10 +22,9 @@ RUN set -eux; \
 # cc-safety-net 是 pi 的进程内扩展：只用 bun 把它装下来，最终镜像里不装 bun。
 # 它的 dist/ 是分包产物（入口 619B + ../chunks/*），所以拷整个 dist，不挑单文件。
 FROM oven/bun:1 AS piext
-ARG CCSN_VERSION=2.8.3
 RUN mkdir -p /pi-ext && cd /pi-ext \
     && printf '{"name":"pi-ext","private":true}\n' > package.json \
-    && bun add "cc-safety-net@${CCSN_VERSION}" \
+    && bun add "cc-safety-net" \
     && test -f node_modules/cc-safety-net/dist/pi/index.js
 
 FROM python:3.12-alpine
@@ -64,6 +64,8 @@ COPY config ./defaults
 # 只要扩展自己的 dist 与 manifest，不搬整棵 node_modules
 COPY --from=piext /pi-ext/node_modules/cc-safety-net/dist /app/pi-ext/cc-safety-net/dist
 COPY --from=piext /pi-ext/node_modules/cc-safety-net/package.json /app/pi-ext/cc-safety-net/
+# web 搜索是我们自己写的单文件（零依赖、零 key，直接打 Exa 的公开 MCP 端点）
+COPY docker/pi-ext/web-search/index.js /app/pi-ext/web-search/index.js
 
 # 这三个放镜像 ENV（不是启动脚本 export）：docker exec 起的进程不继承 entrypoint 的环境，
 # 少了它们直接跑 pi 会去写只读的 /root 与 /app/.pi。必须在依赖装完之后设，否则构建期缓存会写到 /data。

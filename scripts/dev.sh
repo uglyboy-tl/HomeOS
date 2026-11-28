@@ -44,14 +44,13 @@ export HOMEOS_PI_AGENT_DIR="$PI_HOME"
 export HOMEOS_PI_SESSION_DIR="$DATA_DIR/sessions" # 删掉它 = 全新会话
 # 米家登录态走真实 HOME：本机直接复用 ~/.config/mijia-api（容器里 HOME=/data，挂载点在 compose 里）
 
-# 扩展用本机 pi 自己装的那份；没装就不带，只影响本机（危险命令与密钥文件不再被拦）
-SAFETY="$HOME/.config/pi/npm/node_modules/cc-safety-net/dist/pi/index.js"
-if [ -f "$SAFETY" ]; then
-  export HOMEOS_PI_EXTENSIONS="$SAFETY"
-else
-  export HOMEOS_PI_EXTENSIONS=""
-  warn "本机没装 cc-safety-net，dev 环境不拦危险命令与密钥文件"
-fi
+# 扩展：cc-safety-net 用本机 pi 装的那份，web-search 用仓库里的那个（与镜像同一份文件）
+NPM_DIR="$HOME/.config/pi/npm/node_modules"
+SAFETY="$NPM_DIR/cc-safety-net/dist/pi/index.js"
+EXTS=""
+[ -f "$SAFETY" ] && EXTS="$SAFETY" || warn "本机没装 cc-safety-net，dev 环境不拦危险命令与密钥文件"
+EXTS="${EXTS:+$EXTS:}$ROOT/docker/pi-ext/web-search/index.js"
+export HOMEOS_PI_EXTENSIONS="$EXTS"
 command -v "$HOMEOS_PI_BIN" >/dev/null || warn "找不到 pi，/api/agent/* 会 503"
 
 # 模型 key 在 config/pi-models.json（写死或 ${OPENCODE_GO_API_KEY} 插值），没配只提醒

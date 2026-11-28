@@ -9,7 +9,10 @@
 |---|---|
 | `pibin` | 用 bun 把 `@earendil-works/pi-coding-agent`（当前 1.7.0）交叉编成 musl 单文件。官方只发 glibc 包，alpine 是 musl，所以必须自编 |
 | `piext` | `cc-safety-net` 的进程内扩展（只拷 `dist/`，入口 619B + chunks） |
+| 自写扩展 | 拷仓库里的 `docker/pi-ext/web-search/index.js`（237 行、零依赖）：提供 `search` / `fetch`；没配 `EXA_API_KEY` 打 Exa 公开 MCP 端点，配了走官方 REST（`.env` → `env_file` → pi 子进程） |
 | 运行时 | Python 依赖装进 `/app/.venv`（uv），`libstdc++` 必须有（bun 编出来的是 C++，缺它报 symbol not found）；最终镜像里没有 bun |
+
+`cc-safety-net` **不钉版本**（不靠人维护版本号）：镜像层缓存失效时取当时 latest，命中缓存就沿用旧包；pi 本体仍然钉 `ARG PI_VERSION`。
 
 `prepare.py` 在启动前补配置：挂载目录缺哪份就从 `/app/defaults/` 复制哪份，容器模式再生成
 `config/server.token`（0600，之后不再变）。它只补"人改了会生效"的文件，镜像里烤死的策略文件不在此列。
