@@ -87,6 +87,7 @@ bunx @biomejs/biome@2.6.8 check --write .                 # 前端 lint + 格式
 |---|---|
 | 自家前端 | 页面响应种 `homeos` cookie（`HttpOnly; SameSite=Strict`，值是令牌的 HMAC 派生值），fetch 自动带上 |
 | 其他设备/程序 | 请求头 `X-HomeOS-Token: <config/server.token>` 或 `Authorization: Bearer` |
+| 容器内的 agent 子进程 | loopback 直连 + `GET` + 不带转发头的请求免令牌（写与 `/api/agent/*`、`/api/info/agent*` 仍要令牌） |
 | `/api/ready` | 不认证 |
 
 令牌由容器首次启动写进 `config/server.token`（0600，之后不变）。未配令牌时只有 `HOMEOS_DEV=1` 放行。

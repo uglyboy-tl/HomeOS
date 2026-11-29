@@ -36,6 +36,8 @@
 - 自家前端：页面响应种 `homeos` cookie（`HttpOnly; SameSite=Strict`，https 才 `Secure`），
   里面是令牌的派生值——页面响应不认证就发，写原文等于公开钥匙。
 - 其他程序：`X-HomeOS-Token: <config/server.token>`（或 `Authorization: Bearer`）。
+- 容器内的 agent：loopback 直连的 `GET` 免令牌（它只能读家里状态）；写请求与自己的
+  `/api/agent/*`、`/api/info/agent*` 仍要令牌。带任何转发头就不算直连。
 - 未配令牌时只有 `HOMEOS_DEV=1` 放行，生产一律 401；容器首次启动会自动生成一个。
 
 ## 代码原则

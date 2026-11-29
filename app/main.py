@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI
 
 from . import config
 from .lib import errors, headers, health, logs, shutdown, sockets
-from .lib.security import local_or_token, require_auth
+from .lib.security import local_or_token
 from .routes import agent, asr, info, metrics, mijia, mpd, notify, pages, ready, speech
 from .services import agent as agent_service
 
@@ -26,7 +26,7 @@ TAGS = [
     {"name": "health", "description": "存活检查"},
 ]
 
-# 认证边界：API 一组挂 require_auth；页面自己种 cookie，健康检查保持开放
+# 认证边界：API 一组挂 local_or_token（容器内只读免令牌，其余要令牌）；页面自己种 cookie
 API_ROUTERS = (
     info.router,
     mijia.router,
@@ -62,7 +62,7 @@ def _install_handlers(app: FastAPI) -> None:
 
 
 def _install_routers(app: FastAPI) -> None:
-    api = APIRouter(dependencies=[Depends(require_auth)])
+    api = APIRouter(dependencies=[Depends(local_or_token)])
     for router in API_ROUTERS:
         api.include_router(router)
     app.include_router(ready.router)

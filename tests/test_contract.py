@@ -142,6 +142,20 @@ def test_spec_is_open_to_loopback_only(monkeypatch):
     assert outside.get("/api/openapi.json").status_code == 401
 
 
+def test_loopback_may_read_but_not_write(monkeypatch):
+    """agent 在容器里只能读：GET 放行，写与自己的排障接口仍要令牌。"""
+    monkeypatch.setattr(config, "TOKEN", "a" * 32)
+    monkeypatch.setattr(config, "DEV", False)
+    inside = TestClient(app, client=("127.0.0.1", 5000))
+    assert inside.get("/api/info").status_code == 200
+    assert inside.get("/api/info/mijia").status_code == 200
+    assert inside.get("/api/info/agent/state").status_code == 401  # 排障不算“家里状态”
+    assert inside.get("/api/agent/turn").status_code == 401
+    power = {"id": "客厅/吸顶灯", "on": True}
+    assert inside.put("/api/mijia/power", json=power).status_code == 401
+    assert inside.post("/api/notify", json={"text": "hi"}).status_code == 401
+
+
 EXPECTED_CAPABILITIES = {
     "agent",
     "asr",

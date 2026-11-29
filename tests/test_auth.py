@@ -17,6 +17,14 @@ def tok(monkeypatch):
     monkeypatch.setattr(config, "TOKEN", "a" * 32)
 
 
+def test_loopback_websocket_is_not_a_loopback_read(tok, monkeypatch):
+    """WS 的 scope 没有 method：要落回令牌校验，不能抛 AttributeError。"""
+    monkeypatch.setattr(config, "DEV", False)
+    client = TestClient(app, client=("127.0.0.1", 5000))
+    with pytest.raises(WebSocketDenialResponse), client.websocket_connect("/api/asr/stream"):
+        pass
+
+
 def test_page_sets_cookie_only_over_https(tok):
     c = TestClient(app)
     plain = c.get("/mijia").headers["set-cookie"]

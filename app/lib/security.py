@@ -66,6 +66,10 @@ def require_auth(
 
 LOOPBACK = {"127.0.0.1", "::1"}
 FORWARDED = ("x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "forwarded")
+READ_ONLY = {"GET"}
+# 旁路是让 agent 读“家里什么状态”，不是让它读自己的排障与会话流。
+# 只管认证；prompt 摆不摆给别人看由 runtime._hidden 决定，两边不同步是故意的。
+NO_BYPASS_PREFIXES = ("/api/agent/", "/api/info/agent")
 
 
 def local_or_token(
@@ -73,8 +77,11 @@ def local_or_token(
     authorization: str = Header(default=""),
     x_homeos_token: str = Header(default=""),
 ) -> None:
-    """容器自己的进程（含 agent 子进程）绕认证读接口说明；外部照旧要令牌。"""
+    """容器自己的进程（含 agent）读家里状态免令牌；写、外部、自己的排障接口都要令牌。"""
     forwarded = any(name in request.headers for name in FORWARDED)
-    if request.client and request.client.host in LOOPBACK and not forwarded:
+    direct = bool(request.client) and request.client.host in LOOPBACK and not forwarded
+    # WS 的 scope 没有 method；取不到就当非只读，落到 require_auth
+    reading = request.scope.get("method") in READ_ONLY
+    if direct and reading and not request.url.path.startswith(NO_BYPASS_PREFIXES):
         return
     require_auth(request, authorization, x_homeos_token)
