@@ -52,6 +52,69 @@ async def _wait(runtime, mode="chat", seconds=5.0):
     return runtime.snapshot(mode)
 
 
+def test_text_around_a_tool_call_keeps_a_paragraph_break(fake_pi, monkeypatch):
+    """一轮里先说话、再调工具、再说话：两段不能粘成一句。"""
+    monkeypatch.setenv("FAKE_PI_TEXT", "我这就去查一下家里的灯。")
+    monkeypatch.setenv("FAKE_PI_TOOL", "read")
+    monkeypatch.setenv("FAKE_PI_TEXT_AFTER", "查了，一盏都没开。")
+
+    async def run():
+        runtime = await _start()
+        await runtime.prompt("chat", "家里灯开着吗")
+        snapshot = await _wait(runtime)
+        await runtime.aclose()
+        return snapshot
+
+    assert _run(run())["text"] == "我这就去查一下家里的灯。\n\n查了，一盏都没开。"
+
+
+def test_double_tool_start_does_not_add_blank_lines(fake_pi, monkeypatch):
+    """真 pi 一次调用会发两个 tool_start：只该切一次段，不能多出空行。"""
+    monkeypatch.setenv("FAKE_PI_TEXT", "我去看看。")
+    monkeypatch.setenv("FAKE_PI_TOOL", "read")
+    monkeypatch.setenv("FAKE_PI_TOOL_DOUBLE", "1")
+    monkeypatch.setenv("FAKE_PI_TEXT_AFTER", "看完了。")
+
+    async def run():
+        runtime = await _start()
+        await runtime.prompt("chat", "看看")
+        snapshot = await _wait(runtime)
+        await runtime.aclose()
+        return snapshot
+
+    assert _run(run())["text"] == "我去看看。\n\n看完了。"
+
+
+def test_turn_ending_on_a_tool_call_has_no_trailing_blank_line(fake_pi, monkeypatch):
+    """说了话就去查、查完不再开口：不能留下尾巴空行。"""
+    monkeypatch.setenv("FAKE_PI_TEXT", "我去查一下。")
+    monkeypatch.setenv("FAKE_PI_TOOL", "read")
+
+    async def run():
+        runtime = await _start()
+        await runtime.prompt("chat", "查一下")
+        snapshot = await _wait(runtime)
+        await runtime.aclose()
+        return snapshot
+
+    assert _run(run())["text"] == "我去查一下。"
+
+
+def test_tool_first_turn_has_no_leading_blank_line(fake_pi, monkeypatch):
+    """直接调工具、然后才说话：前面不能多一个空行。"""
+    monkeypatch.setenv("FAKE_PI_TOOL", "read")
+    monkeypatch.setenv("FAKE_PI_TEXT_AFTER", "查到了。")
+
+    async def run():
+        runtime = await _start()
+        await runtime.prompt("chat", "查一下")
+        snapshot = await _wait(runtime)
+        await runtime.aclose()
+        return snapshot
+
+    assert _run(run())["text"] == "查到了。"
+
+
 def test_prompt_finishes_with_text(fake_pi, monkeypatch):
     monkeypatch.setenv("FAKE_PI_TEXT", "你好")
 
@@ -133,6 +196,8 @@ def test_new_session_clears_text_and_changes_id(fake_pi, monkeypatch):
 
 def test_snapshot_survives_restart(fake_pi, monkeypatch):
     monkeypatch.setenv("FAKE_PI_TEXT", "记住我")
+    monkeypatch.setenv("FAKE_PI_TOOL", "read")
+    monkeypatch.setenv("FAKE_PI_TEXT_AFTER", "也记住这句")
 
     async def run():
         runtime = await _start()
@@ -145,6 +210,7 @@ def test_snapshot_survives_restart(fake_pi, monkeypatch):
         return done, restored
 
     done, restored = _run(run())
+    assert done["text"] == "记住我\n\n也记住这句"  # 两段一起落盘也就一起回来
     assert restored["text"] == done["text"]
     assert restored["session"] == done["session"]
     assert restored["state"] == "done"

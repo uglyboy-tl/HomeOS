@@ -3,6 +3,8 @@
 
 - FAKE_PI_TEXT        本轮正文（按 2 字一帧发 text_delta）
 - FAKE_PI_TOOL        本轮"调用"一个工具（tool_start + tool_end）
+- FAKE_PI_TEXT_AFTER  工具调用之后的第二段话（验证两段不会粘成一句）
+- FAKE_PI_TOOL_DOUBLE  同一次调用发两个 tool_start（真 pi 会这样）
 - FAKE_PI_ERROR       本轮以错误结束（agent_error）
 - FAKE_PI_CRASH_AFTER 发这么多帧后进程自杀（模拟崩溃）
 - FAKE_PI_STDERR      往 stderr 写这几行（验证我们不再把 stderr 丢掉）
@@ -82,6 +84,8 @@ def run_turn():
             sys.exit(1)
     if tool:
         send({"type": "tool_execution_start", "toolCallId": "t1", "toolName": tool, "args": {}})
+        if os.environ.get("FAKE_PI_TOOL_DOUBLE"):  # 真 pi 一次调用会发两个 tool_start
+            send({"type": "tool_execution_start", "toolCallId": "t1", "toolName": tool, "args": {}})
         send(
             {
                 "type": "tool_execution_end",
@@ -91,6 +95,10 @@ def run_turn():
                 "isError": False,
             }
         )
+    after = os.environ.get("FAKE_PI_TEXT_AFTER", "")
+    for offset in range(0, len(after), 2):
+        delta = {"type": "text_delta", "delta": after[offset : offset + 2]}
+        send({"type": "message_update", "assistantMessageEvent": delta})
     if error:
         send({"type": "agent_error", "message": error})
     time.sleep(float(os.environ.get("FAKE_PI_SLEEP") or 0))

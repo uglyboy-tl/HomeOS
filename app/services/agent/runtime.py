@@ -206,7 +206,7 @@ class Conversation:
         self._fingerprint = fingerprint
         self._shared = shared
         self._state = _blank(mode.id)
-        self._text = ""
+        self._parts: list[str] = [""]  # 每条 assistant 消息一段（至少一段）；工具调用切段
         self._session_id = ""
         self._error = ""  # 本轮 pi 报的错，等 settled 再一起定性
         self._client: rpc.RpcClient | None = None
@@ -231,8 +231,12 @@ class Conversation:
     def busy(self) -> bool:
         return self._task is not None and not self._task.done()
 
+    def _reply(self) -> str:
+        """本轮正文：段间空一行；空段落（以工具收尾、或工具在最前）自然消失。"""
+        return "\n\n".join(part.strip() for part in self._parts if part.strip())
+
     def snapshot(self) -> dict:
-        return {**self._state, "text": self._text, "session": self._session_id}
+        return {**self._state, "text": self._reply(), "session": self._session_id}
 
     def apply(self, mode: modes.Mode, fingerprint: str, shared: str) -> None:
         """配置变了：记住新内容，下次用到时重建进程（同一会话 id，上下文不丢）。"""
@@ -248,7 +252,7 @@ class Conversation:
                 raise Busy
             self._check_cooldown()
             await self._client_or_start()
-            self._text = ""
+            self._parts = [""]
             self._error = ""
             self._state.update(
                 question=text,
@@ -266,7 +270,7 @@ class Conversation:
             await self._stop_turn()
             if self._state["state"] == "thinking":
                 self._state.update(
-                    state="done" if self._text else "idle", error=None, ts=time.time()
+                    state="done" if self._reply() else "idle", error=None, ts=time.time()
                 )
             self._last_used = time.monotonic()
             self._save()
@@ -287,7 +291,7 @@ class Conversation:
                 # 没进程可换：把旧 id 丢掉，下次起进程时由 pi 建新的（并记住这是有意的）
                 self._session_id = ""
                 self._cleared = True
-            self._text = ""
+            self._parts = [""]
             self._error = ""
             self._state.update(_blank(self.mode.id))
             self._state["ts"] = time.time()
@@ -392,8 +396,9 @@ class Conversation:
             await client.prompt(text)
             async for event in client.events():
                 if event.kind == "text":
-                    self._text += event.text
+                    self._parts[-1] += event.text
                 elif event.kind == "tool_start":
+                    self._parts.append("")  # 新一段：说完再调工具、或调完再说
                     step = self._state["progress"]["step"] + 1
                     self._state["progress"] = {"step": step, "tool": event.tool}
                 elif event.kind == "tool_end":
@@ -420,11 +425,12 @@ class Conversation:
             self._save()
 
     def _settle(self, aborted: bool) -> None:
+        text = self._reply()
         if self._error:
             self._fail("provider_error", _friendly(self._error))
         elif aborted:
-            self._state.update(state="done" if self._text else "idle", error=None)
-        elif not self._text:
+            self._state.update(state="done" if text else "idle", error=None)
+        elif not text:
             self._fail("no_reply", "这次没有回复，请再说一次")
         else:
             self._state.update(state="done", error=None)
@@ -549,7 +555,7 @@ class Conversation:
         if isinstance(doc.get("ts"), (int, float)):
             self._state["ts"] = float(doc["ts"])
         if isinstance(doc.get("text"), str):
-            self._text = doc["text"]
+            self._parts = [doc["text"]]  # 落盘的是拼好的正文，段落边界不持久化
         if isinstance(doc.get("session"), str):
             self._session_id = doc["session"]
         if isinstance(doc.get("cleared"), bool):
@@ -570,7 +576,7 @@ class Conversation:
     def _save(self) -> None:
         payload = {
             **self._state,
-            "text": self._text,
+            "text": self._reply(),
             "session": self._session_id,
             "cleared": self._cleared,
         }
