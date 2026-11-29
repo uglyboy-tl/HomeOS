@@ -64,7 +64,7 @@ class AskReq(BaseModel):
 
 @router.post("/api/agent/ask", dependencies=health.deps("agent"))
 async def api_ask(req: AskReq) -> dict:
-    """给程序用：chat 模式的一次问答，跑完即退，不碰页面状态。"""
+    """一次性问答：chat 模式跑完即退、不碰页面状态，页面与程序都能调。"""
     text = req.input.strip()
     if not text:
         raise ApiError(400, "bad_input", "input 是空的")

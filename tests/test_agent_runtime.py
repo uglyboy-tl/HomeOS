@@ -23,22 +23,58 @@ def test_live_context_carries_the_date():
     from datetime import datetime
 
     when = datetime(2026, 11, 29, 6, 5)
-    text = runtime_module.live_context(now=when)
+    text = runtime_module.live_context(with_writes=True, now=when)
     assert text.startswith("<env>今天：2026-11-29（周日）</env>")
     assert "\n\n<api>" in text  # 事实段之间留空行，别糊成一段
 
 
 def test_live_context_adds_a_compact_api_digest():
     """每个模式（含聊天）都拿接口目录：从 openapi 生成，一行一个，必填字段带上（能直接调）。"""
-    text = runtime_module.live_context()
+    text = runtime_module.live_context(with_writes=True)
     assert text.count("<env>") == 1 and "<api>" in text  # 事实段与规则段分开
     assert "GET /api/mijia/values(ids?) — 按设备 id 给值" in text  # 可选参数带 ?
     assert "PUT /api/mijia/power(id,on) —" in text
-    assert "POST /api/mpd/queue/next" not in text  # 播放控制不进货架
-    digest = runtime_module.api_digest()
+    assert "POST /api/agent/ask(input) — 一次性问答" in text  # 页面能调的我也要知道
+    assert "/api/mpd" not in text  # 音乐由固定页管，不摆给 agent
+    digest = runtime_module.api_digest(with_writes=True)
     assert "openapi.json" not in digest  # 它自己不进目录
     assert "/pages/" not in digest and "GET / — " not in digest  # 页面路由不是接口
     assert len(text) < 1200  # 预算：比整份 spec（2.3 万）小两个数量级
+
+
+def test_digest_filters_methods_and_hides_session_endpoints():
+    """同一条路径挂多个方法时只留 GET（chat 视图），会话端点不进清单、ask 例外。"""
+    spec = {
+        "paths": {
+            "/api/info": {"get": {"description": "能力清单", "parameters": []}},
+            "/api/mijia/power": {
+                "get": {"description": "读开关", "parameters": []},
+                "put": {"description": "写开关", "parameters": []},
+            },
+            "/api/agent/ask": {"post": {"description": "一次性问答", "parameters": []}},
+            "/api/agent/turn": {"get": {"description": "快照", "parameters": []}},
+            "/api/mpd/state": {"get": {"description": "播放状态", "parameters": []}},
+        },
+        "components": {"schemas": {}},
+    }
+    read_only = runtime_module._digest(spec, with_writes=False)
+    assert "GET /api/mijia/power — 读开关" in read_only
+    assert "PUT" not in read_only
+    assert "一次性问答" not in read_only  # ask 是 POST，chat 看不到
+    assert "快照" not in read_only and "播放状态" not in read_only
+    full = runtime_module._digest(spec, with_writes=True)
+    assert "GET /api/mijia/power — 读开关" in full
+    assert "PUT /api/mijia/power — 写开关" in full  # 一个方法一行，参数不串
+    assert "POST /api/agent/ask — 一次性问答" in full
+
+
+def test_chat_digest_lists_only_get():
+    """chat 只能读：清单里就不摆它调不了的写接口，省 token 也少一次试错。"""
+    text = runtime_module.live_context(with_writes=False)
+    assert "GET /api/mijia/values(ids?)" in text
+    assert "PUT /api/mijia/power" not in text and "POST /api/notify" not in text
+    assert "PUT /api/mijia/power" not in text and "POST /api/notify" not in text
+    assert len(text) < len(runtime_module.live_context(with_writes=True))
 
 
 async def _start() -> agent.Runtime:

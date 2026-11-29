@@ -120,15 +120,14 @@ async def _query_or_empty(command, timeout: float = 2.0) -> dict:
         return {}
 
 
-API_SKIP = (
-    "/api/agent",  # 自己就是它，不需要再告诉模型
-    "/api/ready",
-    "/api/info/agent",  # 排障用，写页面用不上
-    "/api/mpd/settings",
-    "/api/mpd/library",
-    "/api/mpd/queue/",  # 上一首/下一首：页面不做播放控制台
-)
-_api_digest = ""
+_api_digests: dict[bool, str] = {}
+
+
+def _hidden(path: str) -> bool:
+    """不进清单的：会话型端点（一次性问答除外）、排障、音乐（固定页管）。"""
+    if path.startswith("/api/agent/"):
+        return path != "/api/agent/ask"
+    return path.startswith(("/api/ready", "/api/info/agent", "/api/mpd"))
 
 
 def _fields(spec: dict, op: dict) -> str:
@@ -148,37 +147,49 @@ def _fields(spec: dict, op: dict) -> str:
     return f"({','.join(names)})" if names else ""
 
 
-def api_digest() -> str:
-    """一行一个端点的接口目录（所有模式共用）；描述取首个短句，括号里的一律不算。"""
-    global _api_digest
-    if not _api_digest:
-        from ...main import app  # 延迟导入：main 自己会 import 本模块
+METHODS = frozenset({"get", "put", "post", "delete", "patch", "head", "options"})
 
-        spec = app.openapi()
-        lines = []
-        for path, ops in spec["paths"].items():
-            if not path.startswith("/api/") or path.startswith(API_SKIP):
-                continue
-            op = next(iter(ops.values()))
+
+def _digest(spec: dict, with_writes: bool) -> str:
+    """一行一个端点；`with_writes=False` 时只看 GET 那一侧（方法名也跟着只留 GET）。"""
+    lines = []
+    for path, ops in spec["paths"].items():
+        if not path.startswith("/api/") or _hidden(path):
+            continue
+        for method, op in ops.items():
+            if method not in METHODS or (not with_writes and method != "get"):
+                continue  # path item 里还可能有 parameters/summary 这类非方法键
             doc = op.get("description") or ""
             brief = re.split(r"[。；：，]", re.sub(r"（[^）]*）|\([^)]*\)", "", doc))[0].strip()
-            methods = "/".join(m.upper() for m in ops)
-            lines.append(f"{methods} {path}{_fields(spec, op)} — {brief[:28]}")
-        _api_digest = "\n".join(lines)
-    return _api_digest
+            fields = _fields(spec, op)  # 每个方法各自的参数，不能借邻居的
+            lines.append(f"{method.upper()} {path}{fields} — {brief[:28]}")
+    return "\n".join(lines)
 
 
-def live_context(now: datetime | None = None) -> str:
+def api_digest(with_writes: bool) -> str:
+    """接口目录文本；只算一次，两种视图各缓存一份。"""
+    if with_writes not in _api_digests:
+        from ...main import app  # 延迟导入：main 自己会 import 本模块
+
+        _api_digests[with_writes] = _digest(app.openapi(), with_writes)
+    return _api_digests[with_writes]
+
+
+def live_context(with_writes: bool, now: datetime | None = None) -> str:
     """拉起 pi 时算一次的实时事实：今天几号、能调哪些接口（标签让它不被读成指令）。"""
     # 每个模式都给：聊天也会被问“家里哪些灯开着”，而 chat 只有 search/fetch，只能读不能改
     moment = now or datetime.now()
     env = f"<env>今天：{moment:%Y-%m-%d}（周{'一二三四五六日'[moment.weekday()]}）</env>"
-    hint = (
-        "要某个接口的细节（可选字段、取值域、返回）：把上面的路径填进\n"
-        "GET http://127.0.0.1:8080/api/openapi.json?path=<路径>\n"
-        "只回那一个接口；不填 path 会回整份 2.3 万字符。"
-    )
-    return f"{env}\n\n<api>\n{api_digest()}\n\n{hint}\n</api>"
+    read_only = "`fetch` 只发 GET（读出结果）"
+    lines = [read_only + ("" if with_writes else "，清单里也就只有 GET") + "。"]
+    if with_writes:
+        lines.append("POST/PUT 是给页面里的 JS 用的：你写页面时照清单调，自己调不了。")
+    lines += [
+        "要某个接口的细节（可选字段、取值域、返回）：把上面的路径填进",
+        "GET http://127.0.0.1:8080/api/openapi.json?path=<路径>",
+        "只回那一个接口；不填 path 会回整份 2.3 万字符。",
+    ]
+    return f"{env}\n\n<api>\n{api_digest(with_writes)}\n\n{'\n'.join(lines)}\n</api>"
 
 
 def _friendly(error: str) -> str:
@@ -498,7 +509,11 @@ class Conversation:
             tools=self.mode.tools,
             # 都是追加：身份段（全局）→ 模式规则（项目级）→ 实时事实
             # 实时段取的是进程拉起那一刻；常驻进程会变旧，要每轮都新就改成 pi 扩展注入
-            appends=(self._shared, self.mode.prompt, live_context()),
+            appends=(
+                self._shared,
+                self.mode.prompt,
+                live_context(with_writes="write" in self.mode.tools),
+            ),
             thinking=self.mode.thinking,
             session_id=self._session_id,
         )
