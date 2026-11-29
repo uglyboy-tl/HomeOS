@@ -19,16 +19,18 @@ def _run(coro):
 
 
 def test_live_context_carries_the_date():
-    """开进程时偷偷加一段实时事实；chat 模式只要日期。"""
+    """开进程时偷偷加一段实时事实，日期在最前。"""
     from datetime import datetime
 
     when = datetime(2026, 11, 29, 6, 5)
-    assert runtime_module.live_context(now=when) == "<env>今天：2026-11-29（周日）</env>"
+    text = runtime_module.live_context(now=when)
+    assert text.startswith("<env>今天：2026-11-29（周日）</env>")
+    assert "\n\n<api>" in text  # 事实段之间留空行，别糊成一段
 
 
 def test_live_context_adds_a_compact_api_digest():
-    """要写页面的模式多拿一份接口目录：从 openapi 生成，一行一个，必填字段带上（能直接调）。"""
-    text = runtime_module.live_context(with_api=True)
+    """每个模式（含聊天）都拿接口目录：从 openapi 生成，一行一个，必填字段带上（能直接调）。"""
+    text = runtime_module.live_context()
     assert text.count("<env>") == 1 and "<api>" in text  # 事实段与规则段分开
     assert "GET /api/mijia/values(ids?) — 按设备 id 给值" in text  # 可选参数带 ?
     assert "PUT /api/mijia/power(id,on) —" in text

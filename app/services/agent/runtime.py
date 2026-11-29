@@ -149,7 +149,7 @@ def _fields(spec: dict, op: dict) -> str:
 
 
 def api_digest() -> str:
-    """一行一个端点的接口目录（只给能写页面的模式）；描述取首个短句，括号里的一律不算。"""
+    """一行一个端点的接口目录（所有模式共用）；描述取首个短句，括号里的一律不算。"""
     global _api_digest
     if not _api_digest:
         from ...main import app  # 延迟导入：main 自己会 import 本模块
@@ -168,15 +168,11 @@ def api_digest() -> str:
     return _api_digest
 
 
-def live_context(with_api: bool = False, now: datetime | None = None) -> str:
-    """拉起 pi 时算一次的实时事实；只写日期——精确到分钟会让 prompt cache 天天失效。
-
-    `<env>` 与 `<api>` 是事实（今天几号、能调什么），和上面自己的规则区分开；不写这层标签模型会把
-    接口清单当成又一串要求。"""
+def live_context(now: datetime | None = None) -> str:
+    """拉起 pi 时算一次的实时事实：今天几号、能调哪些接口（标签让它不被读成指令）。"""
+    # 每个模式都给：聊天也会被问“家里哪些灯开着”，而 chat 只有 search/fetch，只能读不能改
     moment = now or datetime.now()
     env = f"<env>今天：{moment:%Y-%m-%d}（周{'一二三四五六日'[moment.weekday()]}）</env>"
-    if not with_api:
-        return env
     hint = (
         "要某个接口的细节（可选字段、取值域、返回）：把上面的路径填进\n"
         "GET http://127.0.0.1:8080/api/openapi.json?path=<路径>\n"
@@ -502,7 +498,7 @@ class Conversation:
             tools=self.mode.tools,
             # 都是追加：身份段（全局）→ 模式规则（项目级）→ 实时事实
             # 实时段取的是进程拉起那一刻；常驻进程会变旧，要每轮都新就改成 pi 扩展注入
-            appends=(self._shared, self.mode.prompt, live_context("write" in self.mode.tools)),
+            appends=(self._shared, self.mode.prompt, live_context()),
             thinking=self.mode.thinking,
             session_id=self._session_id,
         )
