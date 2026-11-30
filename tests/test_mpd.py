@@ -51,6 +51,7 @@ class FakeMpd:
         self.no_mixer = False
         self.updating = 0  # status 里还回几次 updating_db
         self.fail_add: set[str] = set()  # 这些 uri 的 playlistadd 回 ACK
+        self.fail_list: set[str] = set()  # 这些目录的 listfiles 回 ACK
         self.fail_clear: set[str] = set()  # 这些列表的 playlistclear 回 ACK
         self.not_playing = False  # next/previous 回 "Not playing"
         self.in_list = False
@@ -122,9 +123,18 @@ class FakeMpd:
         if cmd == "listplaylists":
             return "".join(f"playlist: {one}\n" for one in self.playlists) + "OK\n"
         if cmd == "listfiles":
+            if arg in self.fail_list:
+                return "ACK [50@0] {listfiles} No such directory\n"
             if arg:
-                return "".join(f"file: {name}\n" for name in self.files.get(arg, [])) + "OK\n"
-            return "".join(f"directory: {name}\n" for name in self.files) + "OK\n"
+                # 名字以 / 结尾表示子目录：真实 listfiles 只列一层，且子目录名不带父路径
+                rows = (
+                    f"directory: {name.rstrip('/')}\n" if name.endswith("/") else f"file: {name}\n"
+                    for name in self.files.get(arg, [])
+                )
+                return "".join(rows) + "OK\n"
+            return (
+                "".join(f"directory: {name}\n" for name in self.files if "/" not in name) + "OK\n"
+            )
         if cmd in ("load", "playlistclear") and arg in self.fail_clear:
             return f"ACK [50@0] {{{cmd}}} No such playlist\n"
         if cmd in ("next", "previous") and self.not_playing:
@@ -227,6 +237,45 @@ def test_library_rebuild_counts_tracks(fake):
     fake.files = {"深度睡眠": ["ok.mp3", "ok2.mp3"], "白噪音": ["rain.mp3"]}
     out = mpd.library_rebuild()
     assert out["dirs"] == 2 and out["tracks"] == 3 and out["skipped"] == []
+
+
+def test_library_rebuild_merges_subdirectory_tracks(fake):
+    """子目录里的曲目并进一级目录的列表，路径要带完整层级。"""
+    fake.files = {
+        "原神": ["原神 珍珠之歌/", "原神 皎月云间之梦/"],
+        "原神/原神 珍珠之歌": ["a.mp3"],
+        "原神/原神 皎月云间之梦": ["b.mp3", "c.mp3"],
+    }
+    fake.playlists = []
+    out = mpd.library_rebuild()
+    assert out["dirs"] == 1 and out["tracks"] == 3 and out["skipped"] == []
+    added = [call[2] for call in fake.calls if call[0] == "playlistadd"]
+    assert added == [
+        "原神/原神 珍珠之歌/a.mp3",
+        "原神/原神 皎月云间之梦/b.mp3",
+        "原神/原神 皎月云间之梦/c.mp3",
+    ]
+
+
+def test_library_rebuild_collects_files_before_clearing(fake):
+    """先收路径再清空：遍历中途失败时，现有列表不该被清掉。"""
+    fake.files = {"深度睡眠": ["a.mp3"]}
+    fake.playlists = ["深度睡眠"]
+    mpd.library_rebuild()
+    clear_at = next(i for i, call in enumerate(fake.calls) if call[0] == "playlistclear")
+    assert any(
+        call[0] == "listfiles" and len(call) > 1 and call[1] == "深度睡眠"
+        for call in fake.calls[:clear_at]
+    )
+
+
+def test_library_rebuild_keeps_other_subdirs_when_one_is_bad(fake):
+    """一个子目录读不了：只丢掉它，兄弟目录的曲目照收。"""
+    fake.files = {"原神": ["坏目录/", "好目录/"], "原神/好目录": ["a.mp3"]}
+    fake.fail_list = {"原神/坏目录"}
+    fake.playlists = []
+    out = mpd.library_rebuild()
+    assert out["tracks"] == 1 and [item["item"] for item in out["skipped"]] == ["原神/坏目录"]
 
 
 def test_library_rebuild_skips_bad_file_instead_of_failing(fake):

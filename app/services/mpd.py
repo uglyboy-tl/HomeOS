@@ -6,6 +6,7 @@ import contextlib
 import logging
 import threading
 import time
+from collections import deque
 
 import mpd as client_lib
 
@@ -158,7 +159,7 @@ def library_update() -> dict:
 
 
 def library_rebuild() -> dict:
-    """按一级目录重建同名播放列表（逐项容错，会打断正在播的那份）。"""
+    """按一级目录重建同名播放列表，子目录的曲目并进来（逐项容错，会打断正在播的那份）。"""
     with _lock():
         deadline = time.monotonic() + config.MPD_SYNC_TIMEOUT
         with _conn() as client:
@@ -172,18 +173,42 @@ def library_rebuild() -> dict:
                     raise MpdError(f"重建列表超过 {config.MPD_SYNC_TIMEOUT:g}s（已建 {tracks} 首）")
                 name = directory.rstrip("/")
                 try:
+                    # 先收路径再清空：遍历中途失败（超预算/坏目录）不该把现有列表清掉
+                    files = _files_under(client, directory, skipped, deadline)
                     if name in existing:
                         client.playlistclear(name)
-                    files = [row["file"] for row in client.listfiles(directory) if "file" in row]
                     for filename in files:
                         try:
-                            client.playlistadd(name, f"{directory}/{filename}")
+                            client.playlistadd(name, filename)
                             tracks += 1
                         except client_lib.CommandError as e:  # 单曲坏了只跳过
-                            skipped.append({"item": f"{directory}/{filename}", "reason": _it(e)})
+                            skipped.append({"item": filename, "reason": _it(e)})
                 except client_lib.CommandError as e:
                     skipped.append({"item": directory, "reason": _it(e)})
     return {"updated": True, "dirs": len(dirs), "tracks": tracks, "skipped": skipped}
+
+
+def _files_under(
+    client: client_lib.MPDClient, directory: str, skipped: list[dict], deadline: float
+) -> list[str]:
+    """目录下递归的曲目路径：listfiles 只列一层，且子目录名不带父路径。坏子目录记下就跳过。"""
+    files: list[str] = []
+    queue = deque([directory.rstrip("/")])
+    while queue:
+        if time.monotonic() > deadline:  # 子目录多时一轮遍历也会超预算，别只在目录之间查
+            raise MpdError(f"遍历 {directory} 超过 {config.MPD_SYNC_TIMEOUT:g}s")
+        current = queue.popleft()
+        try:
+            entries = client.listfiles(current)
+        except client_lib.CommandError as e:  # 一个子目录坏了不该让整张列表陪葬
+            skipped.append({"item": current, "reason": _it(e)})
+            continue
+        for row in entries:
+            if "file" in row:
+                files.append(f"{current}/{row['file']}")
+            elif "directory" in row:
+                queue.append(f"{current}/{row['directory']}")
+    return files
 
 
 def _it(error: client_lib.CommandError) -> str:

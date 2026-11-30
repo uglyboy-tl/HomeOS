@@ -120,7 +120,7 @@ def api_library_update() -> dict:
 
 @router.post("/api/mpd/library/rebuild")
 def api_library_rebuild() -> dict:
-    """按一级目录重建同名播放列表（会打断正在播的那份）。"""
+    """按一级目录重建同名播放列表（子目录并入，会打断正在播的那份）。"""
     out = _call(mpd.library_rebuild)
     log.info(
         "library rebuild dirs=%s tracks=%s skipped=%s",
