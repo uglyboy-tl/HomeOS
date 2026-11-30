@@ -119,14 +119,25 @@ def test_state_reports_process_and_session(agent_client, monkeypatch):
     assert body["snapshot"]["state"] == "done"
 
 
-def test_ask_runs_once_and_rejects_extra_fields(agent_client):
-    body = agent_client.post("/api/agent/ask", json={"input": "在吗"}).json()
-    assert body["reply"] == "答复:在吗"
-    assert body["truncated"] is False
+def test_complete_runs_once_and_rejects_extra_fields(agent_client):
+    body = agent_client.post(
+        "/api/agent/complete", json={"system": "你是编辑", "prompt": "在吗"}
+    ).json()
+    assert body["text"] == "答复:在吗"
     assert isinstance(body["ms"], int) and body["ms"] >= 0
-    assert agent_client.post("/api/agent/ask", json={"input": "  "}).status_code == 400
-    extra = {"input": "x", "mode": "design"}
-    assert agent_client.post("/api/agent/ask", json=extra).status_code == 422
+    blank = {"prompt": "   "}
+    assert agent_client.post("/api/agent/complete", json=blank).status_code == 400
+    assert agent_client.post("/api/agent/complete", json={"prompt": "在吗"}).status_code == 200
+    null_system = {"prompt": "在吗", "system": None}
+    assert agent_client.post("/api/agent/complete", json=null_system).status_code == 200
+    extra = {"system": "s", "prompt": "x", "model": "deepseek"}
+    assert agent_client.post("/api/agent/complete", json=extra).status_code == 422
+
+
+def test_complete_rejects_oversized_system(agent_client):
+    """system 塞进 argv，超了会 E2BIG：挡在入参校验，别让它冒成 500。"""
+    body = {"prompt": "在吗", "system": "x" * 30_001}
+    assert agent_client.post("/api/agent/complete", json=body).status_code == 422
 
 
 def test_stream_sends_a_snapshot_frame(agent_client):

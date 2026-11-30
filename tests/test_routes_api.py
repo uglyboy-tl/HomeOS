@@ -136,8 +136,8 @@ def test_notify_validates_input(client):
     assert client.post("/api/notify", json={"text": "x", "channels": ["sms"]}).status_code == 422
 
 
-def test_ask_rejects_unknown_field(client):
-    r = client.post("/api/agent/ask", json={"input": "x", "agent": "chat"})
+def test_complete_rejects_unknown_field(client):
+    r = client.post("/api/agent/complete", json={"system": "s", "prompt": "x", "model": "m"})
     assert r.status_code == 422
 
 

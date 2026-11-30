@@ -18,7 +18,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 | 能力 | 现在是什么样 |
 |---|---|
 | 设备 | 缓存分层（开关 3s / 温湿度 300s / 烟感 900s），写后 0.4s×4 次读回确认 |
-| 智能 | pi 子进程按模式常驻，SSE 限流 4 帧/秒；`ask` 是一次性调用 |
+| 智能 | pi 子进程按模式常驻，SSE 限流 4 帧/秒；`complete` 是一次性调用：带 `system` 是禁工具的纯补全，不带则用家里这套 pi（工具、扩展、技能照默认） |
 | 联网 | `search` / `fetch` 由 `docker/pi-ext/web-search` 提供：零 key（Exa 公开端点），配 `EXA_API_KEY` 走官方 REST |
 | 播报 | 去 markdown + 截断 200 字，设备由 `mijia.yaml` 的 `tts.did` 决定；`speech.quiet` 时段内不发声，返回里多一个 `skipped: quiet_hours` |
 | 语音 | Azure 流式识别，`partial` / `final` / `error` 三类帧 |
@@ -36,7 +36,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 
 | 类型 | 给谁 | 能不能加 worker |
 |---|---|---|
-| 通用能力（`/api/mijia/*`、`/api/mpd/*`、`/api/notify`、`/api/speech`、`/api/metrics`、`/api/agent/ask`） | 局域网其他应用，**只加不改** | 可以（无状态） |
+| 通用能力（`/api/mijia/*`、`/api/mpd/*`、`/api/notify`、`/api/speech`、`/api/metrics`、`/api/agent/complete`） | 局域网其他应用，**只加不改** | 可以（无状态；`complete` 不带 `system` 时有文件与命令能力，不算纯无状态） |
 | 会话型（`/api/agent/{prompt,abort,new-session,turn,stream}`、`/api/asr/stream`） | 只给自家页面 | **不行**：状态与常驻 pi 进程在内存里，SSE 订阅同一份快照 |
 | 描述型（`/api/info/*`） | 任何客户端，先看它再决定要不要发执行命令 | 可以 |
 | 页面私有（`/`、`/mijia`、`/agent`、`/p/<slug>`、静态资源） | 只有自家前端 | 可以 |
@@ -46,7 +46,9 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 `pi_crashed` `pi_timeout` `pi_unavailable` `unauthorized` `unavailable` `unknown_device` `unknown_mode`。
 
 调用注意：query 里放中文必须 URL 编码（HTTP 只允许 ASCII，uvicorn 在进应用前就回 400）；
-`ask` 的 `input` 当不可信内容——chat 与 design 模式都能联网，喂进去的日志里若有指令可能被据此外发请求。
+`complete` 的 `prompt` 与 `system` 当不可信内容——模型会被喂进外部抓来的正文，正文里若有指令可能被照着做；
+`system` 只传文本——pi 会把**存在的路径**当文件读，所以别把路径塞进 `system`（要读文件由调用方自己读了再传）；
+不带 `system` 调它还会拿到默认工具（含 bash），能执行命令的边界只在令牌上。
 
 ## 本机开发
 

@@ -13,7 +13,7 @@ from app.main import app
 # 有意的接口清单：改这里之前先想清楚谁在用（页面 / cron / 其他程序）
 API_ROUTES = {
     ("POST", "/api/agent/abort"),
-    ("POST", "/api/agent/ask"),
+    ("POST", "/api/agent/complete"),
     ("POST", "/api/agent/new-session"),
     ("POST", "/api/agent/prompt"),
     ("GET", "/api/agent/stream"),

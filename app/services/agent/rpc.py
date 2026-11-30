@@ -334,24 +334,45 @@ class RpcClient:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def ask(text: str) -> str:
-    """一次性问答：跑完即退、不落会话、不给工具。程序侧不能借它绕过页面的护栏。"""
-    argv = [config.PI_BIN, *extension_args(), "--no-tools", "--print", "--no-session", "--", text]
+async def complete(system: str, prompt: str, *, bare: bool = True) -> str:
+    """一次性补全：跑完即退、不落会话。prompt 走 stdin（argv 单参数有 128KB 死限）。
+
+    bare 是纯文本补全：顶掉 pi 的 system，禁掉工具、扩展、上下文文件、技能与提示模板。
+    否则接在 pi 自己的 system 后面，工具、扩展、技能都照默认来。"""
+    flag = "--system-prompt" if bare else "--append-system-prompt"
+    argv = [config.PI_BIN]
+    if bare:
+        argv += [
+            "--print",
+            "--no-tools",
+            "--no-session",
+            "--no-context-files",
+            "--no-extensions",
+            "--no-skills",
+            "--no-prompt-templates",
+            flag,
+            system,
+        ]
+    else:
+        argv += [*extension_args(), "--print", "--no-session", flag, system]
     proc = await asyncio.create_subprocess_exec(
         *argv,
-        stdin=asyncio.subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=str(config.WEB_ROOT),
         env=spawn_env(),
     )
     try:
-        async with asyncio.timeout(config.ASK_TIMEOUT):
-            out, err = await proc.communicate()
-    except TimeoutError as e:
+        out, err = await proc.communicate(prompt.encode())  # 超时交给 pi 自己
+    except BrokenPipeError as e:  # 启动即崩、没读完 stdin：这是 pi 的问题，不是 500
         proc.kill()
         await proc.wait()
-        raise PiTimeout(f"pi 没在 {config.ASK_TIMEOUT:g}s 内跑完") from e
+        raise PiError("pi 没读完输入就退出了") from e
+    except (Exception, asyncio.CancelledError):  # 客户端断开时没人收尸，子进程会留在容器里
+        proc.kill()
+        await proc.wait()
+        raise
     if proc.returncode != 0:
         detail = err.decode(errors="replace").strip() or f"pi 退出码 {proc.returncode}"
         raise PiError(detail[-300:])

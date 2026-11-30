@@ -34,7 +34,7 @@ def test_live_context_adds_a_compact_api_digest():
     assert text.count("<env>") == 1 and "<api>" in text  # 事实段与规则段分开
     assert "GET /api/mijia/values(ids?) — 按设备 id 给值" in text  # 可选参数带 ?
     assert "PUT /api/mijia/power(id,on) —" in text
-    assert "POST /api/agent/ask(input) — 一次性问答" in text  # 页面能调的我也要知道
+    assert "POST /api/agent/complete(prompt) — 一次性补全" in text  # system 可选，所以只有 prompt
     assert "/api/mpd" not in text  # 音乐由固定页管，不摆给 agent
     digest = runtime_module.api_digest(with_writes=True)
     assert "openapi.json" not in digest  # 它自己不进目录
@@ -43,7 +43,7 @@ def test_live_context_adds_a_compact_api_digest():
 
 
 def test_digest_filters_methods_and_hides_session_endpoints():
-    """同一条路径挂多个方法时只留 GET（chat 视图），会话端点不进清单、ask 例外。"""
+    """同一条路径挂多个方法时只留 GET（chat 视图），会话端点不进清单、complete 例外。"""
     spec = {
         "paths": {
             "/api/info": {"get": {"description": "能力清单", "parameters": []}},
@@ -51,7 +51,7 @@ def test_digest_filters_methods_and_hides_session_endpoints():
                 "get": {"description": "读开关", "parameters": []},
                 "put": {"description": "写开关", "parameters": []},
             },
-            "/api/agent/ask": {"post": {"description": "一次性问答", "parameters": []}},
+            "/api/agent/complete": {"post": {"description": "一次性补全", "parameters": []}},
             "/api/agent/turn": {"get": {"description": "快照", "parameters": []}},
             "/api/mpd/state": {"get": {"description": "播放状态", "parameters": []}},
         },
@@ -60,12 +60,12 @@ def test_digest_filters_methods_and_hides_session_endpoints():
     read_only = runtime_module._digest(spec, with_writes=False)
     assert "GET /api/mijia/power — 读开关" in read_only
     assert "PUT" not in read_only
-    assert "一次性问答" not in read_only  # ask 是 POST，chat 看不到
+    assert "一次性补全" not in read_only  # complete 是 POST，chat 看不到
     assert "快照" not in read_only and "播放状态" not in read_only
     full = runtime_module._digest(spec, with_writes=True)
     assert "GET /api/mijia/power — 读开关" in full
     assert "PUT /api/mijia/power — 写开关" in full  # 一个方法一行，参数不串
-    assert "POST /api/agent/ask — 一次性问答" in full
+    assert "POST /api/agent/complete — 一次性补全" in full
 
 
 def test_chat_digest_lists_only_get():
@@ -465,17 +465,37 @@ def test_crash_marks_agent_unavailable_in_health(fake_pi, monkeypatch):
     assert health.get("agent")["ok"] is False
 
 
-def test_ask_reports_a_friendly_message(fake_pi, monkeypatch):
-    """一次性问答不把 pi 的英文 stderr 原样甩给调用方。"""
+def test_complete_reports_a_friendly_message(fake_pi, monkeypatch):
+    """一次性补全不把 pi 的英文 stderr 原样甩给调用方。"""
     from app.services.agent import rpc
 
-    async def boom(_text):
+    async def boom(_system, _prompt):
         raise rpc.PiError("No API key found for provider opencode-go")
 
-    monkeypatch.setattr(rpc, "ask", boom)
+    monkeypatch.setattr(rpc, "complete", boom)
     with pytest.raises(rpc.PiError) as caught:
-        _run(agent.Runtime().ask("在吗"))
+        _run(agent.Runtime().complete("你是编辑", "在吗"))
     assert "没授权" in str(caught.value)
+
+
+def test_complete_without_system_appends_live_context(fake_pi, monkeypatch):
+    """不传 system：用 pi 自己的 system，并补上当天日期与接口清单。"""
+    from app.services.agent import rpc
+
+    seen = {}
+
+    async def fake(system, prompt, *, bare=True):
+        seen.update(system=system, bare=bare)
+        return "ok"
+
+    monkeypatch.setattr(rpc, "complete", fake)
+    assert _run(agent.Runtime().complete(None, "在吗")) == "ok"
+    assert seen["bare"] is False  # 用的是我们这套 pi：工具、扩展、技能都照默认
+    assert "<env>" in seen["system"] and "<api>" in seen["system"]
+
+    seen.clear()
+    assert _run(agent.Runtime().complete("你是编辑", "在吗")) == "ok"
+    assert seen == {"system": "你是编辑", "bare": True}
 
 
 def test_friendly_messages_translate_upstream_errors():

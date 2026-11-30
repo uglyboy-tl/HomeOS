@@ -1,4 +1,4 @@
-"""助手接口：程序用 ask，页面用 prompt/abort/new-session/turn/stream/state。
+"""助手接口：程序用 complete，页面用 prompt/abort/new-session/turn/stream/state。
 
 接口只做一件事：上一轮没结束时 `/prompt` 回 409，先 `/abort` 再 `/prompt` 是调用方的事。"""
 
@@ -18,7 +18,6 @@ MODE_PATTERN = modes.ID_RE.pattern
 
 router = APIRouter(tags=["agent"])
 
-MAX_INPUT = 12_000  # 字符：给程序用的 ask 会装整段内容（网页、邮件、报错）
 PING_SECONDS = 15  # SSE 心跳：跨过反向代理与设备的空闲超时
 
 _ERRORS = {
@@ -56,26 +55,23 @@ class ModeReq(BaseModel):
     mode: str = Field(default="chat", pattern=MODE_PATTERN)
 
 
-class AskReq(BaseModel):
+class CompleteReq(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    input: str = Field(min_length=1)
+    prompt: str = Field(min_length=1)
+    # 只传文本：pi 会把存在的路径当文件读。上限按字节留余量（argv 单参数 128KB）
+    system: str | None = Field(default=None, max_length=30_000)
 
 
-@router.post("/api/agent/ask", dependencies=health.deps("agent"))
-async def api_ask(req: AskReq) -> dict:
-    """一次性问答：chat 模式跑完即退、不碰页面状态，页面与程序都能调。"""
-    text = req.input.strip()
-    if not text:
-        raise ApiError(400, "bad_input", "input 是空的")
-    truncated = len(text) > MAX_INPUT
+@router.post("/api/agent/complete", dependencies=health.deps("agent"))
+async def api_complete(req: CompleteReq) -> dict:
+    """一次性补全：给 prompt 就够；不带 system 时用 pi 自己的并补上当天日期与接口清单。"""
+    system, prompt = (req.system or "").strip(), req.prompt.strip()
+    if not prompt:
+        raise ApiError(400, "bad_input", "prompt 是空的")
     started = time.perf_counter()
-    reply = await agent.runtime.ask(text[:MAX_INPUT])
-    return {
-        "reply": reply,
-        "truncated": truncated,
-        "ms": round((time.perf_counter() - started) * 1000),
-    }
+    text = await agent.runtime.complete(system or None, prompt)
+    return {"text": text, "ms": round((time.perf_counter() - started) * 1000)}
 
 
 @router.post("/api/agent/prompt", dependencies=health.deps("agent"))

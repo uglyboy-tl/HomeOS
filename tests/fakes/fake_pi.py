@@ -12,7 +12,7 @@
 - FAKE_PI_BIG         发一条 200KB 的单行事件（测 stdout 行上限）
 - FAKE_PI_DIE_ON_STATE 收到 get_state 就退出（测“等命令时进程死了”）
 - FAKE_PI_EXIT        --print 模式下用这个退出码失败
-- FAKE_PI_PRINT_HANG  --print 模式下不退出（测 ASK_TIMEOUT）
+- FAKE_PI_ECHO_ARGV   --print 模式下回显参数（断言用了哪个 system 开关）
 - FAKE_PI_IGNORE_CLOSE   stdin 关了也不退出（测升级到 TERM）
 - FAKE_PI_IGNORE_TERM    SIGTERM 也不理（测升级到 KILL）
 - FAKE_PI_DELAY      每条命令回应前先等这么久（测命令超时）
@@ -124,13 +124,15 @@ def main():
         if arg == "--session-id" and index + 1 < len(argv):
             SESSION["id"] = argv[index + 1]
     if "--print" in argv:
-        if os.environ.get("FAKE_PI_PRINT_HANG"):
-            stay_forever()
         code = int(os.environ.get("FAKE_PI_EXIT") or 0)
         if code:
             sys.stderr.write("假 pi 按 FAKE_PI_EXIT 失败\n")
             raise SystemExit(code)
-        print(f"答复:{argv[-1]}")
+        prompt = sys.stdin.read().strip()  # 真 pi 的 --print 从 stdin 读，prompt 不走 argv
+        if os.environ.get("FAKE_PI_ECHO_ARGV"):
+            print("|".join(argv))  # 回显参数，供"用了哪个 system 开关"这类用例断言
+            return
+        print(f"答复:{prompt}")
         return
     if os.environ.get("FAKE_PI_UI_REQUEST"):
         send({"type": "extension_ui_request", "id": "ui-1", "method": "confirm"})

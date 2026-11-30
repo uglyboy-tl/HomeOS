@@ -39,7 +39,6 @@ MPD_CONNECT_TIMEOUT = 3.0
 MPD_TIMEOUT = 10.0
 MPD_SYNC_TIMEOUT = 60.0  # update 与重建列表共用一个预算
 ASR_TIMEOUT = 10.0
-ASK_TIMEOUT = 90.0  # 一次性 ask 的预算，流式由调用方自己控
 
 # agent 内核：二进制、agent 目录、扩展可以用环境变量指到本机那份（路径属于部署差异）
 PI_BIN = os.environ.get("HOMEOS_PI_BIN") or "pi"

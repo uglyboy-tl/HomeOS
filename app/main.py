@@ -22,7 +22,7 @@ TAGS = [
     {"name": "mpd", "description": "播放控制与曲库"},
     {"name": "notify", "description": "推一条 Gotify 通知"},
     {"name": "metrics", "description": "NAS 本机指标"},
-    {"name": "agent", "description": "助手的一次性问答与会话"},
+    {"name": "agent", "description": "助手的一次性补全与会话"},
     {"name": "health", "description": "存活检查"},
 ]
 

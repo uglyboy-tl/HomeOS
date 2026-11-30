@@ -185,14 +185,42 @@ def test_abort_does_not_raise(fake_pi):
     _run(run())
 
 
-def test_ask_returns_plain_text(fake_pi):
-    assert _run(rpc.ask("在吗")) == "答复:在吗"
+def test_complete_returns_plain_text(fake_pi):
+    assert _run(rpc.complete("你是编辑", "在吗")) == "答复:在吗"
 
 
-def test_ask_failure_is_pi_error(fake_pi, monkeypatch):
+def _argv_of(output: str) -> list[str]:
+    return output.strip().split("|")
+
+
+def test_complete_is_bare_by_default(fake_pi, monkeypatch):
+    """裸补全：顶掉 pi 的 system，工具、扩展、上下文文件、技能、提示模板全关。"""
+    monkeypatch.setenv("FAKE_PI_ECHO_ARGV", "1")
+    argv = _argv_of(_run(rpc.complete("你是编辑", "在吗")))
+    flags = (
+        "--no-tools",
+        "--no-extensions",
+        "--no-context-files",
+        "--no-skills",
+        "--no-prompt-templates",
+    )
+    for flag in flags:
+        assert flag in argv
+    assert argv[argv.index("--system-prompt") + 1] == "你是编辑"
+
+
+def test_complete_without_bare_keeps_defaults(fake_pi, monkeypatch):
+    """不裸：接在 pi 自己那份后面，工具与扩展照默认给。"""
+    monkeypatch.setenv("FAKE_PI_ECHO_ARGV", "1")
+    argv = _argv_of(_run(rpc.complete("追加段", "在吗", bare=False)))
+    assert argv[argv.index("--append-system-prompt") + 1] == "追加段"
+    assert "--no-tools" not in argv and "--no-extensions" not in argv
+
+
+def test_complete_failure_is_pi_error(fake_pi, monkeypatch):
     monkeypatch.setenv("FAKE_PI_EXIT", "3")
     with pytest.raises(rpc.PiError) as caught:
-        _run(rpc.ask("在吗"))
+        _run(rpc.complete("你是编辑", "在吗"))
     assert "假 pi 按 FAKE_PI_EXIT 失败" in str(caught.value)
 
 
@@ -354,13 +382,6 @@ def test_write_on_dead_process_is_pi_error(fake_pi):
         await client.close()
 
     _run(run())
-
-
-def test_ask_timeout_kills_the_process(fake_pi, monkeypatch):
-    monkeypatch.setenv("FAKE_PI_PRINT_HANG", "1")
-    monkeypatch.setattr(config, "ASK_TIMEOUT", 0.2)
-    with pytest.raises(rpc.PiTimeout):
-        _run(rpc.ask("在吗"))
 
 
 def test_events_end_after_closed(fake_pi):

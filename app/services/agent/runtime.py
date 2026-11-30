@@ -124,9 +124,9 @@ _api_digests: dict[bool, str] = {}
 
 
 def _hidden(path: str) -> bool:
-    """不进清单的：会话型端点（一次性问答除外）、排障、音乐（固定页管）。"""
+    """不进清单的：会话型端点（一次性补全除外）、排障、音乐（固定页管）。"""
     if path.startswith("/api/agent/"):
-        return path != "/api/agent/ask"
+        return path != "/api/agent/complete"
     return path.startswith(("/api/ready", "/api/info/agent", "/api/mpd"))
 
 
@@ -664,9 +664,13 @@ class Runtime:
     def stream(self, mode: str) -> AsyncIterator[dict]:
         return self._conversation(mode).stream()
 
-    async def ask(self, text: str) -> str:
+    async def complete(self, system: str | None, prompt: str) -> str:
+        """给了 system 就是纯文本补全；没给就用我们这套 pi（工具、扩展、技能照默认）加事实段。"""
         try:
-            return await rpc.ask(text)
+            if system:
+                return await rpc.complete(system, prompt)
+            context = live_context(with_writes=True)
+            return await rpc.complete(context, prompt, bare=False)
         except rpc.PiError as e:
             raise rpc.PiError(_friendly(str(e))) from e
 
