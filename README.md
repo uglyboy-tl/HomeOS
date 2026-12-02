@@ -34,6 +34,10 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 只回那一段（不给 `path` 会回整份 2.3 万字符）。容器里的进程从 loopback 直连时免令牌（agent 用它查参数），
 外部要令牌；带任何转发头的请求不算直连。
 
+**没配好的能力不挂接口**：`homeos.yaml` / `mijia.yaml` 里一项都不成立时（比如没写 `mpd.host`），
+那组路由根本不注册（404，不是 503），对应固定页也 404，首页格子隐掉；`/api/info` 的 `disabled`
+说明原因。所以上面的清单是"齐全时"的样子，agent 拿到的清单只会列实际挂上的。改好配置重启即生效。
+
 | 类型 | 给谁 | 能不能加 worker |
 |---|---|---|
 | 通用能力（`/api/mijia/*`、`/api/mpd/*`、`/api/notify`、`/api/speech`、`/api/metrics`、`/api/agent/complete`） | 局域网其他应用，**只加不改** | 可以（无状态；`complete` 不带 `system` 时有文件与命令能力，不算纯无状态） |
