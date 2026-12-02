@@ -11,6 +11,14 @@
   // 图标固定在 HTML 里，切换只看发送键上的 is-stop（CSS 做），这里不碰
   if (!tabs || !log || !form || !say || !fresh || !mic || !send) return;
 
+  // 麦克风键默认不画：/api/info 说 asr 配好了才放出来，没配就一直没有（不留首帧闪）
+  fetch('/api/info')
+    .then((resp) => (resp.ok ? resp.json() : null))
+    .then((info) => {
+      if (info && !(info.disabled || {}).asr) mic.hidden = false;
+    })
+    .catch(() => {});
+
   let MODES = []; // [{id,label,hint}]，来自 /api/info/agent
   const WORKING = '正在工作…';
   const POLL_MS = 800;

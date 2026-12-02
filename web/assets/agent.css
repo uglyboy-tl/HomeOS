@@ -97,6 +97,11 @@
   font: inherit;
 }
 
+/* display:grid 会盖掉 hidden 属性：没配语音识别时这个键必须真的不占位 */
+.agent-mic[hidden] {
+  display: none;
+}
+
 /* 录音中：整块反色，再点一次结束 */
 .agent-mic[aria-pressed="true"] {
   background: var(--fg);

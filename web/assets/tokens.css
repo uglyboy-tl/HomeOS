@@ -136,6 +136,10 @@ video {
 .grid > li {
   display: flex;
 }
+/* display:flex 会盖掉 hidden 属性：没配好的能力（没这块接口和页面）就不占格子 */
+.grid > li[hidden] {
+  display: none;
+}
 .grid > li > .card {
   flex: 1;
 }

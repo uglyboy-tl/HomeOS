@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <title>家里</title>
-<link rel="stylesheet" href="/assets/tokens.css?v=1">
+<link rel="stylesheet" href="/assets/tokens.css?v=2">
 </head>
 <body>
 <main class="page">
@@ -13,13 +13,13 @@
   <!-- 能力异常时才出现的单行提示：内容由 home.js 写，正常态保持 hidden -->
   <p class="hw-alert" id="hw-alert" hidden></p>
   <ul class="grid" id="hw-grid">
-    <li>
+    <li data-capability="mijia.table" hidden>
       <a class="card" href="/mijia">
         <svg class="icon" width="24" height="24" aria-hidden="true"><use href="/assets/icons.svg#bulb"></use></svg>
         <span class="card-title">米家</span>
       </a>
     </li>
-    <li>
+    <li data-capability="agent" hidden>
       <a class="card" href="/agent">
         <svg class="icon" width="24" height="24" aria-hidden="true"><use href="/assets/icons.svg#chat"></use></svg>
         <span class="card-title">助手</span>
@@ -27,6 +27,6 @@
     </li>
   </ul>
 </main>
-<script src="/assets/home.js?v=5" defer></script>
+<script src="/assets/home.js?v=7" defer></script>
 </body>
 </html>

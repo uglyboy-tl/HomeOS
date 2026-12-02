@@ -90,6 +90,14 @@ const WATCHED = { 'mijia.table': '设备表', 'mijia.cloud': '米家', agent: '�
 
   const alert = document.getElementById('hw-alert');
 
+  /* 能力整个没启用（配置不成立）= 后端根本没那块接口和页面：连格子一起隐掉。
+     格子默认 hidden（.html 里），所以首帧不会闪出点了就 404 的链接；拉不到 info 就全放出来。 */
+  function applyCapabilities(disabled) {
+    for (const li of grid.querySelectorAll('li[data-capability]')) {
+      li.hidden = Boolean(disabled && disabled[li.dataset.capability]);
+    }
+  }
+
   /* 后端消息动辄一句长话，只取第一个分句；短名已经出现在句子里就不再重复加前缀 */
   function brief(name, message) {
     const clause = String(message || '')
@@ -102,10 +110,12 @@ const WATCHED = { 'mijia.table': '设备表', 'mijia.cloud': '米家', agent: '�
 
   function trouble(info) {
     const caps = info.capabilities || {};
+    const disabled = info.disabled || {};
     const parts = [];
     for (const [key, name] of Object.entries(WATCHED)) {
       const cap = caps[key];
-      if (cap && cap.ok === false) parts.push(brief(name, cap.message));
+      // 整个能力没启用时格子已经隐掉了，再挂一条提示只是墙上的噪音
+      if (cap && cap.ok === false && !disabled[key]) parts.push(brief(name, cap.message));
     }
     const problems = Array.isArray(info.problems) ? info.problems.length : 0;
     if (problems) parts.push('配置有 ' + problems + ' 处问题');
@@ -113,15 +123,17 @@ const WATCHED = { 'mijia.table': '设备表', 'mijia.cloud': '米家', agent: '�
   }
 
   async function loadStatus() {
-    if (!alert) return;
     let info;
     try {
       const resp = await fetch('/api/info');
       if (!resp.ok) return; // 拉不到不动它：别把网络问题说成能力问题
       info = await resp.json();
     } catch {
+      applyCapabilities({}); // 拉不到就按“都有”显示：宁可点了 404，也别让首页空着
       return;
     }
+    applyCapabilities(info.disabled);
+    if (!alert) return;
     const text = trouble(info);
     // 文本没变就不碰 DOM：墨水屏上任何一次无意义写入都是一次可见的闪
     if (alert.textContent === text && alert.hidden === !text) return;
