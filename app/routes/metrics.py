@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from ..lib import health
 from ..services import metrics
 
+NEEDS = ("metrics",)
 router = APIRouter(tags=["metrics"], dependencies=health.deps("metrics"))
 log = logging.getLogger("homeos.metrics")
 

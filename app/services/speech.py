@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 
 from .. import config
+from ..lib import health
 from . import mijia
 
 log = logging.getLogger("homeos.speech")
@@ -44,3 +45,11 @@ def say(text: str, device: str = "") -> dict:
         log.info("静音时段，跳过播报：%s", said[:40])
         return {"text": said, "did": "", "skipped": QUIET}
     return mijia.speak(said, device)
+
+
+def check_config() -> None:
+    """静态：表里有 tts.did 才算有播报能力（没配就不挂 /api/speech）。"""
+    mijia.check_tts()
+
+
+health.register("speech", check=check_config)

@@ -27,16 +27,8 @@ TAGS = [
 ]
 
 # 认证边界：API 一组挂 local_or_token（容器内只读免令牌，其余要令牌）；页面自己种 cookie
-API_ROUTERS = (
-    info.router,
-    mijia.router,
-    speech.router,
-    mpd.router,
-    notify.router,
-    metrics.router,
-    asr.router,
-    agent.router,
-)
+# 每个模块自己的 NEEDS 声明它依赖哪些能力：配置不成立就整组不挂（404），不是请求时才 503
+API_MODULES = (info, mijia, speech, mpd, notify, metrics, asr, agent)
 
 
 @asynccontextmanager
@@ -61,10 +53,26 @@ def _install_handlers(app: FastAPI) -> None:
     agent.install_error_handlers(app)  # 未知模式 / 忙 / 崩溃等 agent 自己的错误码
 
 
+def _record_disabled(app: FastAPI, module) -> dict[str, str]:
+    """模块依赖的能力逐个看，不可用的都记进 app.state.disabled（页面与 /info 共用）。"""
+    added = {}
+    for name in module.NEEDS:
+        missing = health.reason(name)
+        if missing:
+            app.state.disabled[name] = missing
+            added[name] = missing
+    return added
+
+
 def _install_routers(app: FastAPI) -> None:
     api = APIRouter(dependencies=[Depends(local_or_token)])
-    for router in API_ROUTERS:
-        api.include_router(router)
+    for module in API_MODULES:
+        added = _record_disabled(app, module)
+        if added:
+            # 只看配置在不在：改好配置重启就有了，不必让每个请求各碰一次 503
+            log.warning("不挂 %s 的接口：%s", module.router.tags, added)
+            continue
+        api.include_router(module.router)
     app.include_router(ready.router)
     app.include_router(api)
     app.include_router(pages.router)  # 兜底：/{name} 是宽匹配，必须在最后
@@ -92,6 +100,8 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         openapi_tags=TAGS,
     )
+    # 能力名 → 原因：只有装配时被丢弃的，运行期失败留在 capabilities；页面与 /info 都读它
+    app.state.disabled: dict[str, str] = {}
     app.add_middleware(headers.SecurityHeaders)
     _install_handlers(app)
     _install_routers(app)

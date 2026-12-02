@@ -10,8 +10,13 @@ router = APIRouter()
 
 NO_STORE = {"Cache-Control": "no-store"}
 
-# 固定页：加一页 = 这里加一行 + 在 web/ 放一个 html，再在首页写一个链接
-FIXED = {"home": "home.html", "mijia": "mijia.html", "agent": "agent.html"}
+# 固定页：加一页 = 这里加一行 + 在 web/ 放一个 html，再在首页写一个链接。
+# 第二个字段是它依赖的能力：没配好就 404（首页那个格子也会隐掉）
+FIXED = {
+    "home": ("home.html", ()),
+    "mijia": ("mijia.html", ("mijia.table",)),
+    "agent": ("agent.html", ("agent",)),
+}
 
 
 def _asset_headers() -> dict:
@@ -36,6 +41,12 @@ def _page(rel: str, request: Request):
     return _file(rel, head)
 
 
+def _needs(request: Request, needs: tuple[str, ...]) -> None:
+    """页面与路由同一份装配结论：那组接口没挂，页面就是地址不存在（不重启也不同步）。"""
+    if any(name in request.app.state.disabled for name in needs):
+        raise HTTPException(404, "没有这个文件")
+
+
 def _slug(slug: str) -> str:
     """功能页 slug 的合法形状；不合法就是地址不存在，不是参数错误。"""
     if not scan.SLUG.match(slug):
@@ -45,14 +56,18 @@ def _slug(slug: str) -> str:
 
 @router.get("/")
 def home(request: Request):
-    return _page(FIXED["home"], request)
+    rel, needs = FIXED["home"]
+    _needs(request, needs)
+    return _page(rel, request)
 
 
 @router.get("/{name}")
 def fixed_page(name: str, request: Request):
     if name == "home" or name not in FIXED:
         raise HTTPException(404, "没有这个文件")
-    return _page(FIXED[name], request)
+    rel, needs = FIXED[name]
+    _needs(request, needs)
+    return _page(rel, request)
 
 
 @router.get("/p/{slug}")

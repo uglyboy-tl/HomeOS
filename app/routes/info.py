@@ -1,6 +1,6 @@
 """描述类接口：只说事实、不执行能力。上游挂了也要能回答，供页面与外部程序预判。"""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from .. import config, scan
 from ..lib import health
@@ -8,12 +8,20 @@ from ..lib.errors import ApiError
 from ..services import agent, mijia
 
 router = APIRouter(tags=["info"])
+NEEDS: tuple[str, ...] = ()  # 描述类接口永远在：配置的问题它自己就要报
 
 
 @router.get("/api/info")
-def api_info() -> dict:
-    """能力清单 + 每个能力的缓存状态 + 配置问题：外部程序先看它，再决定要不要发执行命令。"""
-    return {"capabilities": health.status(), "problems": list(config.PROBLEMS)}
+def api_info(request: Request) -> dict:
+    """能力清单 + 每个能力的缓存状态 + 未启用的原因 + 配置问题。
+
+    外部程序先看它，再决定要不要发执行命令；`disabled` 里的能力没有对应的接口与页面。
+    """
+    return {
+        "capabilities": health.status(),
+        "disabled": dict(request.app.state.disabled),
+        "problems": list(config.PROBLEMS),
+    }
 
 
 @router.get("/api/info/agent")

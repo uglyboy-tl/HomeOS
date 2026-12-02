@@ -5,8 +5,10 @@
 """
 
 import contextlib
+import os
 import shutil
 import socket
+import tempfile
 import warnings
 from pathlib import Path
 
@@ -19,25 +21,8 @@ warnings.filterwarnings(
     category=UserWarning,
 )
 
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app import config  # noqa: E402
-from app.main import app  # noqa: E402
-from tests.fakes.clock import Clock  # noqa: E402
-
-LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", ""}
-
-CONFIGURED = {
-    "GOTIFY_URL": "http://gotify",
-    "GOTIFY_TOKEN": "gtfy-test",
-    "BESZEL_URL": "http://beszel",
-    "BESZEL_USER": "user@test",
-    "BESZEL_PASSWORD": "pw",
-    "ASR_HOST": "asr.example",
-    "ASR_KEY": "asr-key",
-    "MPD_HOST": "127.0.0.1",
-}
-
+# 装配期要按配置决定挂不挂路由（health.reason），所以这套"全配齐"的配置
+# 必须在 import app.main 之前就位；之后的用例只能关运行期（503），关不掉路由。
 AGENTS_YAML = """
 - id: chat
   label: 聊天
@@ -53,14 +38,61 @@ AGENTS_YAML = """
   prompt: 你改页面。
 """
 
+MIJIA_YAML = 'rooms:\n  客厅:\n    灯: {did: "1001", prop: "on"}\ntts: {did: "9001"}\n'
+
+# 这一份就是唯一来源：装配期与用例都读它，别再抄一份到 monkeypatch 里
+SERVICES_YAML = """
+gotify: {url: "http://gotify", token: "gtfy-test"}
+beszel: {url: "http://beszel", user: "user@test", password: "pw"}
+mpd: {host: "127.0.0.1", port: 6600}
+azure_asr: {endpoint: "asr.example", api_key: "asr-key", lang: "zh-CN"}
+"""
+
+
+def write_agent_config(root: Path) -> None:
+    """一套能过静态检查的 config/（模式表 + pi 的两个 json）。"""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "agents.yaml").write_text(AGENTS_YAML, encoding="utf-8")
+    (root / "APPEND_SYSTEM.md").write_text("公共前缀。", encoding="utf-8")
+    (root / "pi-settings.json").write_text(
+        '{"defaultProvider": "fake", "defaultModel": "fake-1", "defaultThinkingLevel": "off"}',
+        encoding="utf-8",
+    )
+    (root / "pi-models.json").write_text('{"providers": {}}', encoding="utf-8")
+
+
+def write_fake_pi(root: Path) -> Path:
+    fake = root / "fake_pi"
+    shutil.copy(Path(__file__).parent / "fakes" / "fake_pi.py", fake)
+    fake.chmod(0o755)
+    return fake
+
+
+# 能力是 import 期装配的（health.reason）：所以"全配齐"必须先于 import app.main，
+# 否则整套路由被当成没配好而永远不挂。之后的用例只能关运行期（503），关不掉路由。
+_BOOT = Path(tempfile.mkdtemp(prefix="homeos-boot-"))
+write_agent_config(_BOOT)
+(_BOOT / "mijia.yaml").write_text(MIJIA_YAML, encoding="utf-8")
+(_BOOT / "homeos.yaml").write_text(SERVICES_YAML, encoding="utf-8")
+os.environ["HOMEOS_CONFIG_DIR"] = str(_BOOT)
+os.environ["HOMEOS_PI_BIN"] = str(write_fake_pi(_BOOT))
+os.environ.pop("HOMEOS_PI_EXTENSIONS", None)
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import config  # noqa: E402
+from app.main import app  # noqa: E402
+from tests.fakes.clock import Clock  # noqa: E402
+
+LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", ""}
+
 
 @pytest.fixture(autouse=True)
 def _dev_defaults(monkeypatch):
     monkeypatch.setattr(config, "DEV", True)
     monkeypatch.setattr(config, "TOKEN", "")
     monkeypatch.setattr(config, "SPEECH_QUIET", None)  # 跟着钟点走，不锁住会让用例结果随时间变
-    for name, value in CONFIGURED.items():
-        monkeypatch.setattr(config, name, value)
+    # 各服务地址由 SERVICES_YAML 在 import 期读进 config；用例要"没配"自己 patch 空
 
 
 @pytest.fixture(autouse=True)
@@ -176,22 +208,13 @@ def _agent_env(tmp_path, monkeypatch):
     from app.services.agent import modes
 
     root = tmp_path / "agent-config"
-    root.mkdir()
-    (root / "agents.yaml").write_text(AGENTS_YAML, encoding="utf-8")
-    (root / "APPEND_SYSTEM.md").write_text("公共前缀。", encoding="utf-8")
-    (root / "pi-settings.json").write_text(
-        '{"defaultProvider": "fake", "defaultModel": "fake-1", "defaultThinkingLevel": "off"}',
-        encoding="utf-8",
-    )
-    (root / "pi-models.json").write_text('{"providers": {}}', encoding="utf-8")
-
-    fake = tmp_path / "fake_pi"
-    shutil.copy(Path(__file__).parent / "fakes" / "fake_pi.py", fake)
-    fake.chmod(0o755)
+    write_agent_config(root)
+    fake = write_fake_pi(tmp_path)
 
     # 这几份在 import 时就绑定到仓库 config/ 了：不指过来，用例会依赖开发者本地内容
     mijia = tmp_path / "mijia.yaml"
-    mijia.write_text('rooms:\n  客厅:\n    灯: {did: "1001", prop: "on"}\n', encoding="utf-8")
+    # 带 tts：没它 speech 能力不成立，/api/speech 会整块不挂（测"没配"的用例自己删）
+    mijia.write_text(MIJIA_YAML, encoding="utf-8")
     services = tmp_path / "homeos.yaml"
     services.write_text("{}\n", encoding="utf-8")
 

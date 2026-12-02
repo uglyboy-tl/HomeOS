@@ -10,6 +10,7 @@ from ..lib import health
 from ..lib.errors import ApiError
 from ..services import mpd
 
+NEEDS = ("mpd",)
 router = APIRouter(
     tags=["mpd"],
     dependencies=health.deps("mpd"),

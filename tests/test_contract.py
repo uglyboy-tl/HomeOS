@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config
-from app.main import app
+from app.main import app, create_app
 
 # 有意的接口清单：改这里之前先想清楚谁在用（页面 / cron / 其他程序）
 API_ROUTES = {
@@ -164,6 +164,7 @@ EXPECTED_CAPABILITIES = {
     "mijia.table",
     "mpd",
     "notify",
+    "speech",
 }
 
 
@@ -251,3 +252,52 @@ def test_security_headers_on_every_response():
         assert headers["X-Content-Type-Options"] == "nosniff", path
         assert headers["X-Frame-Options"] == "DENY", path
         assert headers["Referrer-Policy"] == "no-referrer", path
+
+
+# ---- 能力按配置开关：配置不成立就整块不挂（404），不是请求时才 503 ----
+# 只能在装配期判：所以用 create_app() 重新装一份，不动全局 app。
+
+
+def test_missing_config_drops_the_whole_capability(monkeypatch):
+    monkeypatch.setattr(config, "MPD_HOST", "")
+    other = create_app()
+    paths = other.openapi()["paths"]
+    assert "/api/mpd/state" not in paths  # 音乐整组消失
+    assert "/api/notify" in paths  # 别的不受牵连
+    client = TestClient(other)
+    assert client.get("/api/mpd/state").status_code == 404
+    body = client.get("/api/info").json()
+    assert "mpd.host" in body["disabled"]["mpd"]  # 为什么没了要说清
+    assert body["capabilities"]["mpd"]["code"] == "not_configured"  # 事实照报
+
+
+def test_missing_capability_hides_its_page(monkeypatch):
+    monkeypatch.setattr(config, "PI_BIN", "/nonexistent/pi")
+    other = create_app()
+    client = TestClient(other)
+    assert client.get("/agent").status_code == 404  # 没助手就不给入口
+    assert client.get("/mijia").status_code == 200
+    assert client.get("/").status_code == 200
+
+
+def test_agent_api_list_only_lists_what_is_installed(monkeypatch):
+    """给 agent 的接口清单来自 openapi：没挂的能力不会出现在里面。"""
+    import importlib
+
+    # 包名 runtime 被 Runtime 单例占着（app/services/agent/__init__.py），这里要的是模块
+    runtime_module = importlib.import_module("app.services.agent.runtime")
+
+    monkeypatch.setattr(config, "MPD_HOST", "")
+    other = create_app()
+    digest = runtime_module._digest(other.openapi(), with_writes=True)
+    assert "/api/mpd/" not in digest
+    assert "/api/notify" in digest
+
+
+def test_no_tts_means_no_speech_capability(monkeypatch, tmp_path):
+    table = tmp_path / "mijia.yaml"
+    table.write_text('rooms:\n  客厅:\n    灯: {did: "1001", prop: "on"}\n', encoding="utf-8")
+    monkeypatch.setattr(config, "MIJIA_CONFIG", table)
+    other = create_app()
+    assert "/api/speech" not in other.openapi()["paths"]
+    assert "tts" in TestClient(other).get("/api/info").json()["disabled"]["speech"]

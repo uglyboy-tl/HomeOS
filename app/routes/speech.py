@@ -9,6 +9,7 @@ from ..lib import health
 from ..lib.errors import ApiError
 from ..services import mijia, speech
 
+NEEDS = ("mijia.table", "speech")  # 设备表 + 顶层 tts.did 都在才有播报
 router = APIRouter(tags=["speech"], dependencies=health.deps("mijia.cloud", "mijia.table"))
 log = logging.getLogger("homeos.speech")
 

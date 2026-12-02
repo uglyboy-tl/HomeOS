@@ -10,6 +10,7 @@ from ..lib import health
 from ..lib.errors import ApiError
 from ..services import notify
 
+NEEDS = ("notify",)
 router = APIRouter(tags=["notify"], dependencies=health.deps("notify"))
 log = logging.getLogger("homeos.notify")
 

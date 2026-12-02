@@ -57,7 +57,7 @@ class UnknownDevice(LookupError):
 KIND_PROPS = {"th": ("temperature", "humidity"), "smoke": ("status", "battery")}
 SEP = "/"  # 房间/设备 拼 id 用，所以名字里不能有它
 
-_table_cache: tuple[float, dict] | None = None
+_table_cache: tuple[tuple[Path, int], dict] | None = None
 
 
 class TableError(MijiaError, ValueError):
@@ -151,14 +151,15 @@ def _load_table() -> dict:
         mtime = path.stat().st_mtime_ns
     except OSError as e:
         raise TableError(f"读不到设备表 {path}：{e}") from e
-    if _table_cache and _table_cache[0] == mtime:
+    key = (path, mtime)
+    if _table_cache and _table_cache[0] == key:
         return _table_cache[1]
     try:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as e:
         raise TableError(f"设备表 {path} 解析失败：{e}") from e
     data = _parse(doc)
-    _table_cache = (mtime, data)
+    _table_cache = (key, data)
     return data
 
 
@@ -359,10 +360,8 @@ def speak(text: str, device: str = "") -> dict:
     """把已经处理好的文本推给喇叭；device 为空就用设备表里的 tts.did。云端没有播放回执。"""
     did = device
     if not did:
-        tts = _load_table()["tts"]
-        if tts is None:
-            raise config.NotConfigured("没配播报喇叭：填 config/mijia.yaml 顶层的 tts")
-        did = str(tts["did"])
+        check_tts()  # 同一句“没配喇叭”不在两个地方各写一遍
+        did = str(_load_table()["tts"]["did"])
     _client()
     with _device_lock(did):
         # 参数名必须是 `in`：动作走 /miotspec/action，放 `value` 会被回“参数个数不匹配”
@@ -398,6 +397,12 @@ AUTH_FILE = Path.home() / ".config" / "mijia-api" / "auth.json"
 def check_table() -> None:
     """静态：设备表能解析（本地文件，不碰云）。"""
     _load_table()
+
+
+def check_tts() -> None:
+    """静态：设备表顶层有没有播报喇叭（没有就没有播报这个能力）。"""
+    if _load_table()["tts"] is None:
+        raise config.NotConfigured("没配播报喇叭：填 config/mijia.yaml 顶层的 tts")
 
 
 def check_cloud() -> None:

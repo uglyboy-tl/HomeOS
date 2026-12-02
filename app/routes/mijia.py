@@ -11,6 +11,7 @@ from ..lib import health
 from ..lib.errors import ApiError
 from ..services import mijia
 
+NEEDS = ("mijia.table",)  # 没设备表就没有米家这个能力；登录态属运行期，缺了先 503
 CLOUD = health.deps("mijia.cloud")
 router = APIRouter(tags=["mijia"], dependencies=health.deps("mijia.table"))
 log = logging.getLogger("homeos.mijia")

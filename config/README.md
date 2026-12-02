@@ -61,6 +61,25 @@ speech:
 对外令牌（0600 的纯文本），容器首次启动由 `prepare.py` 生成，也可手写。留空 = 生产全关。
 换令牌后所有客户端要重新取一次。
 
+## 能力开关：配置存在就有，不存在就没有
+
+没有单独的“启用”列表：装配时把每个能力的静态检查跑一遍，通不过的那组接口根本不挂（404，不是 503），
+对应固定页也 404，首页格子隐掉；`/api/info` 的 `disabled` 里写原因。改好要重启（装配只在启动时算一次）。
+
+表里第一列就是 `/api/info` 里 `disabled` / `capabilities` 的键：
+
+| 键 | 靠什么存在 | 没有时 |
+|---|---|---|
+| `mijia.table` | `mijia.yaml` 能解析 | 米家页与 `/api/mijia/*` 都没了（`speech` 依赖同一张表，会一起没） |
+| `speech` | 同上，且顶层有 `tts.did` | `/api/speech` 不存在 |
+| `mpd` | `homeos.yaml` 的 `mpd.host` | 音乐接口没了 |
+| `notify` | `gotify.url` + `gotify.token` | 通知接口没了 |
+| `metrics` | `beszel.url` / `user` / `password` | 指标接口没了 |
+| `asr` | `azure_asr.endpoint` + `api_key` | 语音识别接口没了，助手页也不画麦克风键 |
+| `agent` | `agents.yaml` 有可用模式 + 两个 pi json 能解析 + 找得到 `pi` | 助手页 404 |
+
+运行期的失败（登录态过期、上游挂了）仍然走 503 + 冷却，与“没配”区分开。
+
 ## `pi-models.json` / `pi-settings.json` — pi 自己的配置
 
 - `pi-models.json`：provider（`baseUrl`/`api`）、模型能力（`reasoning`、`contextWindow`）、

@@ -16,6 +16,7 @@ from ..services.agent import modes
 
 MODE_PATTERN = modes.ID_RE.pattern
 
+NEEDS = ("agent",)
 router = APIRouter(tags=["agent"])
 
 PING_SECONDS = 15  # SSE 心跳：跨过反向代理与设备的空闲超时

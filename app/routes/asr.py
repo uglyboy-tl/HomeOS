@@ -9,6 +9,7 @@ from ..services import asr
 
 log = logging.getLogger("homeos.asr")
 
+NEEDS = ("asr",)
 router = APIRouter(tags=["asr"], dependencies=[Depends(sockets.ready("asr"))])
 
 

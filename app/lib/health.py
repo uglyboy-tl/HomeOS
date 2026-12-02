@@ -48,10 +48,11 @@ class Capability:
         """静态检查；任何失败都算"没配好"，消息原样给调用方看。"""
         try:
             self._check()
-        except config.NotConfigured as e:
-            raise ApiError(503, "not_configured", str(e)) from e
         except Exception as e:  # noqa: BLE001 — 静态检查不可枚举，统一归到配置问题
-            raise ApiError(503, "not_configured", f"{self.name}：{e}") from e
+            # 装配期会把“没配好”变成整组不挂，所以编程错误必须比配置错误更显眼
+            if not isinstance(e, (config.NotConfigured, ValueError, OSError)):
+                log.error("能力 %s 的静态检查抛了非配置异常：%r", self.name, e)
+            raise ApiError(503, "not_configured", str(e)) from e
 
     def guard(self) -> None:
         """运行期检查：读缓存，冷却期内直接挡掉。"""
@@ -116,6 +117,17 @@ def check(name: str) -> None:
 def guard(name: str) -> None:
     """运行期检查（同步）；冷却期内抛 ApiError(503, unavailable)。"""
     _registry[name].guard()
+
+
+def reason(name: str) -> str:
+    """装配期判据：这个能力没配好的原因（空串 = 能用）。名字写错是代码 bug，不是配置问题。"""
+    if name not in _registry:
+        raise RuntimeError(f"NEEDS 里写了未注册的能力：{name}")
+    try:
+        _registry[name].check()
+    except ApiError as e:
+        return str(e)
+    return ""
 
 
 def note(name: str, ok: bool, message: str = "") -> None:
