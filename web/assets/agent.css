@@ -31,7 +31,7 @@
   color: var(--fg);
 }
 
-/* 输入条：新建 / 输入框（麦克风在里面）/ 发送。回车只换行，发送只认按钮。
+/* 输入条：新建 / 输入框 / 发送。回车只换行，发送只认按钮。
    输入框默认一行高，内容多了自己长（JS 算高度，CSS 只封顶）。 */
 .agent-say {
   display: flex;
@@ -48,8 +48,8 @@
   flex: 1 1 auto;
   min-width: 0; /* 少了它，textarea 的固有宽度会把整行顶出屏幕 */
   display: flex;
-  align-items: flex-end; /* 麦克风始终贴在右下角 */
-  border: var(--bw) solid var(--line); /* 边框在容器上：麦克风是子元素，不会压掉边 */
+  align-items: flex-end; /* 输入框长高时仍贴底 */
+  border: var(--bw) solid var(--line);
   background: var(--bg);
 }
 
@@ -69,7 +69,7 @@
   overflow-y: auto;
 }
 
-/* 焦点框盖在整块上，不用 outline：麦克风在输入框内部、白底压在上面，outline 会被它盖掉右下角。 */
+/* 焦点框盖在整块上，不用 outline：只描内部 textarea 会和容器边框叠成两层 */
 .agent-field:focus-within::after {
   content: "";
   position: absolute;
@@ -78,34 +78,8 @@
   pointer-events: none;
 }
 
-.agent-field textarea:focus-visible,
-.agent-mic:focus-visible {
+.agent-field textarea:focus-visible {
   outline: none; /* 整块已经有框了，别叠第二层 */
-}
-
-/* 麦克风：输入框里的最后一个子元素，靠底对齐；不压边框、不占额外一行 */
-.agent-mic {
-  flex: 0 0 auto;
-  width: var(--tap-sm);
-  height: var(--tap-sm);
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-}
-
-/* display:grid 会盖掉 hidden 属性：没配语音识别时这个键必须真的不占位 */
-.agent-mic[hidden] {
-  display: none;
-}
-
-/* 录音中：整块反色，再点一次结束 */
-.agent-mic[aria-pressed="true"] {
-  background: var(--fg);
-  color: var(--bg);
 }
 
 /* 外框由 .agent-field 画，它比按钮多一道边框：高宽都算上，两边顶边才对齐 */
@@ -124,7 +98,7 @@
 
 .agent-say .icon {
   width: var(--icon);
-  height: var(--icon); /* 麦克风与两侧图标同尺寸 */
+  height: var(--icon);
 }
 
 .agent-say .agent-icon:active {
