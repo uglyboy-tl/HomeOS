@@ -25,6 +25,8 @@ PAGES_DIR = WEB_ROOT / "pages"
 DATA_DIR = Path("/data") if os.access("/data", os.W_OK) else APP_DIR.parent / ".devdata"
 
 # 配置目录：容器里是挂载的 /app/config，本机是仓库 config/
+# Jellyfin 用的 m3u8 列表输出目录：容器里挂宿主机曲库的 Playlists，本机落 .devdata
+M3U_DIR = DATA_DIR / "playlists"
 CONFIG_DIR = Path(os.environ.get("HOMEOS_CONFIG_DIR") or APP_DIR.parent / "config").resolve()
 MIJIA_CONFIG = CONFIG_DIR / "mijia.yaml"
 SERVICES_CONFIG = CONFIG_DIR / "homeos.yaml"

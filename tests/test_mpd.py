@@ -122,6 +122,16 @@ class FakeMpd:
             return SONG if self.song else "OK\n"
         if cmd == "listplaylists":
             return "".join(f"playlist: {one}\n" for one in self.playlists) + "OK\n"
+        if cmd == "lsinfo":
+            rows = (
+                [
+                    f"directory: {name}\n" if name.endswith("/") else f"file: {name}\n"
+                    for name in self.files.get(arg, [])
+                ]
+                if arg
+                else [f"directory: {name}\n" for name in self.files if "/" not in name]
+            )
+            return "".join(rows) + "OK\n"
         if cmd == "listfiles":
             if arg in self.fail_list:
                 return "ACK [50@0] {listfiles} No such directory\n"
@@ -255,6 +265,39 @@ def test_library_rebuild_merges_subdirectory_tracks(fake):
         "原神/原神 皎月云间之梦/b.mp3",
         "原神/原神 皎月云间之梦/c.mp3",
     ]
+
+
+def test_library_rebuild_writes_m3u8_and_skips_playlists_dir(fake):
+    """Playlists 是 m3u8 输出目录（名字不分大小写），不当歌单重建；另写 Jellyfin 的 m3u8。"""
+    fake.files = {
+        "深度睡眠": ["a b.mp3", 'quote"d.flac'],
+        "Playlists": ["old.m3u8"],
+        "playlists": ["x"],
+    }
+    fake.playlists = []
+    out = mpd.library_rebuild()
+    assert out["dirs"] == 1 and out["tracks"] == 2 and out["skipped"] == []
+    added = [call[2] for call in fake.calls if call[0] == "playlistadd"]
+    assert added == ["深度睡眠/a b.mp3", '深度睡眠/quote"d.flac']
+    assert not (config.M3U_DIR / "Playlists.m3u8").exists()
+    text = (config.M3U_DIR / "深度睡眠.m3u8").read_text(encoding="utf-8")
+    assert text == (
+        "#EXTM3U\n"
+        "#EXTINF:-1,a b\n"
+        "../深度睡眠/a b.mp3\n"
+        '#EXTINF:-1,quote"d\n'
+        '../深度睡眠/quote"d.flac\n'
+    )
+
+
+def test_library_rebuild_reports_m3u8_write_failure(fake, tmp_path, monkeypatch):
+    blocked = tmp_path / "blocked"
+    blocked.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(config, "M3U_DIR", blocked / "playlists")
+    out = mpd.library_rebuild()
+    assert out["tracks"] == 2
+    failed = [item for item in out["skipped"] if "深度睡眠.m3u8" in item["item"]]
+    assert failed and failed[0]["reason"].startswith("写 m3u8 失败")
 
 
 def test_library_rebuild_collects_files_before_clearing(fake):

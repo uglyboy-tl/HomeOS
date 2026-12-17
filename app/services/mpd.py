@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 import mpd as client_lib
 
@@ -16,6 +17,7 @@ from ..lib import health
 log = logging.getLogger("homeos.mpd")
 
 NO_EXIST = 50  # MPD 的 ACK 错误码：找不到列表/曲目/目录
+PLAYLISTS_DIR = "playlists"  # 曲库顶层里放 Jellyfin m3u8 的输出目录（名字不分大小写），不是歌单目录
 
 _SYNC_LOCK = threading.Lock()
 
@@ -166,7 +168,11 @@ def library_rebuild() -> dict:
             client.update()
             _wait_update(client, deadline)
             existing = {row["playlist"] for row in client.listplaylists() if "playlist" in row}
-            dirs = [row["directory"] for row in client.listfiles() if "directory" in row]
+            dirs = [
+                row["directory"]
+                for row in client.lsinfo()
+                if "directory" in row and row["directory"].rstrip("/").lower() != PLAYLISTS_DIR
+            ]
             tracks, skipped = 0, []
             for directory in dirs:
                 if time.monotonic() > deadline:
@@ -183,9 +189,26 @@ def library_rebuild() -> dict:
                             tracks += 1
                         except client_lib.CommandError as e:  # 单曲坏了只跳过
                             skipped.append({"item": filename, "reason": _it(e)})
+                    _write_m3u8(name, files, skipped)
                 except client_lib.CommandError as e:
                     skipped.append({"item": directory, "reason": _it(e)})
     return {"updated": True, "dirs": len(dirs), "tracks": tracks, "skipped": skipped}
+
+
+def _write_m3u8(name: str, files: list[str], skipped: list[dict]) -> None:
+    """给 Jellyfin 的同名 .m3u8：条目用相对 Playlists 的 ../ 路径；写不进去就记进 skipped。"""
+    target = config.M3U_DIR / f"{name}.m3u8"
+    lines = ["#EXTM3U"]
+    for filename in files:
+        lines.append(f"#EXTINF:-1,{Path(filename).stem}")
+        lines.append(f"../{filename}")
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        config.M3U_DIR.mkdir(parents=True, exist_ok=True)
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        tmp.replace(target)
+    except OSError as e:
+        skipped.append({"item": str(target), "reason": f"写 m3u8 失败：{e}"[:80]})
 
 
 def _files_under(

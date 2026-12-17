@@ -141,6 +141,7 @@ def _reset_state(monkeypatch, tmp_path):
     monkeypatch.setattr(mijia, "_devices", {})
     monkeypatch.setattr(mijia, "_table_cache", None)
     monkeypatch.setattr(mijia, "CACHE_FILE", tmp_path / "mijia" / "state.json")
+    monkeypatch.setattr(config, "M3U_DIR", tmp_path / "playlists")
 
 
 @pytest.fixture(autouse=True)
