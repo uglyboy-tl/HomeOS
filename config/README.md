@@ -77,6 +77,7 @@ speech:
 | `metrics` | `beszel.url` / `user` / `password` | 指标接口没了 |
 | `asr` | `azure_asr.endpoint` + `api_key` | 语音识别接口没了，助手页也不画麦克风键 |
 | `agent` | `agents.yaml` 有可用模式 + 两个 pi json 能解析 + 找得到 `pi` | 助手页 404 |
+| `usage` | `OPENCODE_GO_API_KEY` 或 `DEEPSEEK_API_KEY` 至少一个配了 | `/api/agent/usage` 不存在 |
 
 运行期的失败（登录态过期、上游挂了）仍然走 503 + 冷却，与“没配”区分开。
 
@@ -84,6 +85,8 @@ speech:
 
 - `pi-models.json`：provider（`baseUrl`/`api`）、模型能力（`reasoning`、`contextWindow`）、
   `compat.thinkingFormat`，以及 `apiKey`——可以写死，也可以写 `${OPENCODE_GO_API_KEY}` 从环境变量取。
+  默认带 `opencode-go`（`${OPENCODE_GO_API_KEY}`）、`deepseek`（`${DEEPSEEK_API_KEY}`，只用 `deepseek-flash`）、
+  `agnes`（`${AGNES_API_KEY}`，`agnes-3.0-flash`）。
 - `pi-settings.json`：`defaultProvider`/`defaultModel`、`defaultProjectTrust`、遥测与界面开关。
 
 `--provider`/`--model` 不再走命令行，全部以这两个文件为准。

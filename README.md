@@ -12,7 +12,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 |---|---|
 | `/` | 固定卡片写在 HTML 里，功能页从 `/api/info/pages` 追加；能力异常时多一行状态带 |
 | `/mijia` | 房间标签 + 开关 + 温湿度/烟感：缓存首帧、只拉当前房间、写后读回变色 |
-| `/agent` | 模式来自 `config/agents.yaml`，对话走 SSE；支持语音输入、停止、新对话 |
+| `/agent` | 模式来自 `config/agents.yaml`，对话走 SSE；支持停止、新对话（语音输入入口已移除） |
 | `/p/<slug>` | 功能页：`web/pages/<slug>/` 一个目录一页，agent 写的就是这里 |
 
 | 能力 | 现在是什么样 |
@@ -21,17 +21,18 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 | 智能 | pi 子进程按模式常驻，SSE 限流 4 帧/秒；`complete` 是一次性调用：带 `system` 是禁工具的纯补全，不带则用家里这套 pi（工具、扩展、技能照默认） |
 | 联网 | `search` / `fetch` 由 `docker/pi-ext/web-search` 提供：零 key（Exa 公开端点），配 `EXA_API_KEY` 走官方 REST |
 | 播报 | 去 markdown + 截断 200 字，设备由 `mijia.yaml` 的 `tts.did` 决定；`speech.quiet` 时段内不发声，返回里多一个 `skipped: quiet_hours` |
-| 语音 | Azure 流式识别，`partial` / `final` / `error` 三类帧 |
+| 语音 | Azure 流式识别，`partial` / `final` / `error` 三类帧（前端入口已移除，接口保留） |
 | 音乐 | python-mpd2；crontab 的定时播放/音量已全部切到接口 |
 | 通知 | 只推 Gotify；要出声另外调 `/api/speech` |
 | 监控 | Beszel 只读账号 |
-| 自述 | 能力登记簿（7 项）+ 配置问题，外部程序先看它再决定发不发命令 |
+| 用量 | `GET /api/agent/usage?provider=`：`opencode-go`（默认，没配 key 时用已配的那个）返三档额度窗口（`kind: quota`），`deepseek` 返账户余额（`kind: balance`） |
+| 自述 | 能力登记簿（9 项）+ 配置问题，外部程序先看它再决定发不发命令 |
 | 健康 | 容器 healthcheck，不认证 |
 
 ## 接口
 
 机器可读的完整清单（路径、参数、返回、每条一句用途）：`GET /api/openapi.json`，加 `?path=/api/xxx`
-只回那一段（不给 `path` 会回整份 2.3 万字符）。容器里的进程从 loopback 直连时免令牌（agent 用它查参数），
+只回那一段（不给 `path` 会回整份 2.3 万字符）。容器里的进程从 loopback 直连时免令牌（`/api/agent/*` 除外），
 外部要令牌；带任何转发头的请求不算直连。
 
 **没配好的能力不挂接口**：`homeos.yaml` / `mijia.yaml` 里一项都不成立时（比如没写 `mpd.host`），
@@ -40,7 +41,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 
 | 类型 | 给谁 | 能不能加 worker |
 |---|---|---|
-| 通用能力（`/api/mijia/*`、`/api/mpd/*`、`/api/notify`、`/api/speech`、`/api/metrics`、`/api/agent/complete`） | 局域网其他应用，**只加不改** | 可以（无状态；`complete` 不带 `system` 时有文件与命令能力，不算纯无状态） |
+| 通用能力（`/api/mijia/*`、`/api/mpd/*`、`/api/notify`、`/api/speech`、`/api/metrics`、`/api/agent/complete`、`/api/agent/usage`） | 局域网其他应用，**只加不改** | 可以（无状态；`complete` 不带 `system` 时有文件与命令能力，不算纯无状态） |
 | 会话型（`/api/agent/{prompt,abort,new-session,turn,stream}`、`/api/asr/stream`） | 只给自家页面 | **不行**：状态与常驻 pi 进程在内存里，SSE 订阅同一份快照 |
 | 描述型（`/api/info/*`） | 任何客户端，先看它再决定要不要发执行命令 | 可以 |
 | 页面私有（`/`、`/mijia`、`/agent`、`/p/<slug>`、静态资源） | 只有自家前端 | 可以 |

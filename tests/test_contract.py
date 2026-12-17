@@ -18,6 +18,7 @@ API_ROUTES = {
     ("POST", "/api/agent/prompt"),
     ("GET", "/api/agent/stream"),
     ("GET", "/api/agent/turn"),
+    ("GET", "/api/agent/usage"),
     ("GET", "/api/info"),
     ("GET", "/api/info/agent"),
     ("GET", "/api/info/agent/state"),
@@ -79,7 +80,7 @@ def _page_routes() -> set[tuple[str, str]]:
     from app.routes import pages
 
     return {
-        (method, route.path)
+        (method, getattr(route, "path", ""))
         for route in pages.router.routes
         for method in getattr(route, "methods", ())
         if method != "HEAD"
@@ -165,6 +166,7 @@ EXPECTED_CAPABILITIES = {
     "mpd",
     "notify",
     "speech",
+    "usage",
 }
 
 

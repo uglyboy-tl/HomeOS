@@ -7,6 +7,7 @@ import os
 import re
 from datetime import time
 from pathlib import Path
+from typing import cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -39,6 +40,7 @@ MPD_CONNECT_TIMEOUT = 3.0
 MPD_TIMEOUT = 10.0
 MPD_SYNC_TIMEOUT = 60.0  # update 与重建列表共用一个预算
 ASR_TIMEOUT = 10.0
+USAGE_TIMEOUT = 10.0
 
 # agent 内核：二进制、agent 目录、扩展可以用环境变量指到本机那份（路径属于部署差异）
 PI_BIN = os.environ.get("HOMEOS_PI_BIN") or "pi"
@@ -124,7 +126,7 @@ def _load(name: str, model: type[BaseModel], raw: object) -> BaseModel:
         try:
             return model.model_validate(data)
         except ValidationError as e:
-            PROBLEMS.append(f"{name}：{describe(e.errors()[0])}")
+            PROBLEMS.append(f"{name}：{describe(dict(e.errors()[0]))}")
             bad = {str(err["loc"][0]) for err in e.errors() if err["loc"]}
             if not bad:
                 break
@@ -143,7 +145,7 @@ def _services() -> Services:
         if name not in known:
             PROBLEMS.append(f"{SERVICES_CONFIG.name} 里有不认识的段：{name}")
             continue
-        sections[name] = _load(name, known[name].annotation, value)
+        sections[name] = _load(name, cast(type[BaseModel], known[name].annotation), value)
     return Services.model_validate(sections)
 
 
@@ -207,6 +209,7 @@ def _quiet_window(spec: str) -> tuple[time, time] | None:
 def _apply() -> None:
     global GOTIFY_URL, GOTIFY_TOKEN, BESZEL_URL, BESZEL_USER, BESZEL_PASSWORD, MPD_HOST, MPD_PORT
     global ASR_HOST, ASR_KEY, ASR_LANG, SPEECH_QUIET, TOKEN
+    global OPENCODE_GO_API_KEY, DEEPSEEK_API_KEY, OPENCODE_ORG_ID
     PROBLEMS.clear()
     services = _services()
 
@@ -221,6 +224,9 @@ def _apply() -> None:
     ASR_LANG = services.azure_asr.lang
     ASR_KEY = _env("AZURE_SPEECH_KEY", services.azure_asr.api_key)
     SPEECH_QUIET = _quiet_window(services.speech.quiet)
+    OPENCODE_GO_API_KEY = _env("OPENCODE_GO_API_KEY", "")
+    DEEPSEEK_API_KEY = _env("DEEPSEEK_API_KEY", "")
+    OPENCODE_ORG_ID = (os.environ.get("OPENCODE_ORG_ID") or "").strip()
 
     TOKEN = _read_token()
     # 空 = 生产全关（DEV 放行）；只收 [A-Za-z0-9_-]，它要拼进 Set-Cookie

@@ -8,6 +8,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from fastapi import Depends
 
@@ -33,7 +34,7 @@ class Capability:
         self,
         name: str,
         check: Callable[[], None],
-        probe: Callable[[], None] | None,
+        probe: Callable[[], Any] | None,
         cooldown: float,
     ) -> None:
         self.name = name
@@ -102,7 +103,7 @@ def register(
     name: str,
     *,
     check: Callable[[], None],
-    probe: Callable[[], None] | None = None,
+    probe: Callable[[], Any] | None = None,
     cooldown: float = COOLDOWN,
 ) -> None:
     """`cooldown=0` 表示只报告不可用、不挡请求（状态会自己恢复）。"""

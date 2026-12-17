@@ -16,6 +16,37 @@
           }
         }
       ]
+    },
+    "deepseek": {
+      "baseUrl": "https://api.deepseek.com",
+      "api": "openai-completions",
+      "apiKey": "${DEEPSEEK_API_KEY}",
+      "models": [
+        {
+          "id": "deepseek-flash",
+          "name": "DeepSeek V4.1 Flash",
+          "reasoning": true,
+          "contextWindow": 1000000,
+          "maxTokens": 384000,
+          "compat": {
+            "thinkingFormat": "deepseek"
+          }
+        }
+      ]
+    },
+    "agnes": {
+      "baseUrl": "https://api.agnes-ai.cn/v1",
+      "api": "openai-completions",
+      "apiKey": "${AGNES_API_KEY}",
+      "models": [
+        {
+          "id": "agnes-3.0-flash",
+          "name": "Agnes 3.0 Flash",
+          "reasoning": false,
+          "contextWindow": 524288,
+          "maxTokens": 65536
+        }
+      ]
     }
   }
 }

@@ -71,7 +71,7 @@ Alpine 本地副本，功能页不得引）、页面只写 `rem`。
 - 不加数据层：没有 sqlite、没有页面后端；状态只留在浏览器或 `/data` 里。
 - 不做登录体系（没有用户、没有会话管理）。
 - 不写死密钥：token/key 进 `config/homeos.yaml`，`app/` 里不出现密钥字面量。
-- 环境变量只当"可轮换 token"的覆盖（`GOTIFY_TOKEN`、`AZURE_SPEECH_KEY`、`OPENCODE_GO_API_KEY`、`EXA_API_KEY`）；
+- 环境变量只当"可轮换 token"的覆盖（`GOTIFY_TOKEN`、`AZURE_SPEECH_KEY`、`OPENCODE_GO_API_KEY`、`DEEPSEEK_API_KEY`、`AGNES_API_KEY`、`EXA_API_KEY`）；
   密码与运行参数走 `app/config.py`。路径类例外：`HOMEOS_PI_BIN/AGENT_DIR/EXTENSIONS/SESSION_DIR/CONFIG_DIR/LOG_LEVEL/DEV`。
 - 一次性操作当场用命令行做，不往 `docker/entrypoint.sh` 里加分支（本机的放 `scripts/dev.sh`）。
 - 不自动 `git commit` / `git push`。
@@ -84,10 +84,11 @@ Alpine 本地副本，功能页不得引）、页面只写 `rem`。
 - **米家缓存分层**：开关 3s 内存、温湿度 300s、烟感 900s，后两者落盘 `/data/mijia/state.json`；
   读失败退回旧值并标 `stale`。落盘是为了同一次运行内多房间共享一次云读取。
 - **`get_devices_list` 只调一次**（约 0.8s，缓存成常量）：新增设备要重启服务。
-- **播报是页面发起的**：一轮结束后 `agent.js` 自己 `POST /api/speech`；去 markdown、截断 200 字、静音判定都在
-  `services/speech.py`，同一段只念一次，失败只记日志（后端不主动推）。
-- **语音只在桌面/常规浏览器可用**：inkPalm 的 EinkBro 交付音频会丢块，设备上只能用系统输入法。
-  一轮音频必须共用同一个 `X-RequestId`，每帧换 id 云端只回 `turn.start`。
+- **前端语音入口已移除**（2026-12，Azure 实时识别按音频时长计费）：`/api/asr/stream`、`/api/speech`
+  与 `services/asr.py`、`services/speech.py` 都在，只是页面不再调；恢复前端看 git 历史。
+  原先的约定仍然成立：播报由调用方发起（页面已不调），去 markdown、截断 200 字、静音判定都在 `services/speech.py`；
+  一轮音频必须共用同一个 `X-RequestId`，每帧换 id 云端只回 `turn.start`；语音只在桌面/常规浏览器可用
+  （inkPalm 的 EinkBro 交付音频会丢块）。
 - **pi 的 RPC 是行列协议**：按 `\n` 切 JSON，`response` 按键 id 对，其余是事件；
   `--extension` 路径按 cwd 解析，必须传绝对路径。
 - **米家重新登录必须人扫码**；登录态与对话会话都在 `/data` 的卷里，重启不丢。

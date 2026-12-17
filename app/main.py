@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from . import config
 from .lib import errors, headers, health, logs, shutdown, sockets
 from .lib.security import local_or_token
-from .routes import agent, asr, info, metrics, mijia, mpd, notify, pages, ready, speech
+from .routes import agent, asr, info, metrics, mijia, mpd, notify, pages, ready, speech, usage
 from .services import agent as agent_service
 
 log = logging.getLogger("homeos")
@@ -28,7 +28,7 @@ TAGS = [
 
 # 认证边界：API 一组挂 local_or_token（容器内只读免令牌，其余要令牌）；页面自己种 cookie
 # 每个模块自己的 NEEDS 声明它依赖哪些能力：配置不成立就整组不挂（404），不是请求时才 503
-API_MODULES = (info, mijia, speech, mpd, notify, metrics, asr, agent)
+API_MODULES = (info, mijia, speech, mpd, notify, metrics, asr, agent, usage)
 
 
 @asynccontextmanager
@@ -101,7 +101,7 @@ def create_app() -> FastAPI:
         openapi_tags=TAGS,
     )
     # 能力名 → 原因：只有装配时被丢弃的，运行期失败留在 capabilities；页面与 /info 都读它
-    app.state.disabled: dict[str, str] = {}
+    app.state.disabled = {}
     app.add_middleware(headers.SecurityHeaders)
     _install_handlers(app)
     _install_routers(app)

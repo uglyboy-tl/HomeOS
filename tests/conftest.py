@@ -49,6 +49,32 @@ azure_asr: {endpoint: "asr.example", api_key: "asr-key", lang: "zh-CN"}
 """
 
 
+# provider 与真实配置同构：usage 能力要看 opencode-go / deepseek 的 key 解析得出来
+PI_MODELS_JSON = """{
+  "providers": {
+    "opencode-go": {
+      "baseUrl": "https://opencode.ai/zen/go/v1",
+      "api": "openai-completions",
+      "apiKey": "${OPENCODE_GO_API_KEY}",
+      "models": [{"id": "deepseek-v4.1-flash", "name": "deepseek-v4.1-flash"}]
+    },
+    "deepseek": {
+      "baseUrl": "https://api.deepseek.com",
+      "api": "openai-completions",
+      "apiKey": "${DEEPSEEK_API_KEY}",
+      "models": [{"id": "deepseek-flash", "name": "DeepSeek V4.1 Flash"}]
+    },
+    "agnes": {
+      "baseUrl": "https://api.agnes-ai.cn/v1",
+      "api": "openai-completions",
+      "apiKey": "${AGNES_API_KEY}",
+      "models": [{"id": "agnes-3.0-flash", "name": "Agnes 3.0 Flash"}]
+    }
+  }
+}
+"""
+
+
 def write_agent_config(root: Path) -> None:
     """一套能过静态检查的 config/（模式表 + pi 的两个 json）。"""
     root.mkdir(parents=True, exist_ok=True)
@@ -58,7 +84,7 @@ def write_agent_config(root: Path) -> None:
         '{"defaultProvider": "fake", "defaultModel": "fake-1", "defaultThinkingLevel": "off"}',
         encoding="utf-8",
     )
-    (root / "pi-models.json").write_text('{"providers": {}}', encoding="utf-8")
+    (root / "pi-models.json").write_text(PI_MODELS_JSON, encoding="utf-8")
 
 
 def write_fake_pi(root: Path) -> Path:
@@ -77,6 +103,9 @@ write_agent_config(_BOOT)
 os.environ["HOMEOS_CONFIG_DIR"] = str(_BOOT)
 os.environ["HOMEOS_PI_BIN"] = str(write_fake_pi(_BOOT))
 os.environ.pop("HOMEOS_PI_EXTENSIONS", None)
+# usage 能力在装配期就要解析出 key：测试用自己的值，不碰真实密钥
+for _env in ("OPENCODE_GO_API_KEY", "DEEPSEEK_API_KEY", "AGNES_API_KEY"):
+    os.environ[_env] = "test-" + _env.lower().replace("_", "-")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
