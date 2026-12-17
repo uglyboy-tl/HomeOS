@@ -676,6 +676,7 @@ def test_stale_client_is_closed_on_next_turn(fake_pi, monkeypatch):
         await _wait(runtime)
         conversation = runtime._conversation("chat")
         old = conversation._client
+        assert old is not None
         conversation._stale = True
         await runtime.prompt("chat", "再来")
         await _wait(runtime)

@@ -296,11 +296,11 @@ class RpcClient:
             return
         if proc.returncode is None:
             proc.kill()
-        # 读任务被取消后管道不会自己 EOF：显式关掉，否则进程重启会漏 fd
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
-            if stream is not None:
-                with contextlib.suppress(Exception):
-                    stream.close()
+        # 读任务被取消后管道不会自己 EOF：stdin 显式关；stdout/stderr 随进程退出由 transport 关
+        # （StreamReader 没有 close，别去盖它）
+        if proc.stdin is not None:
+            with contextlib.suppress(Exception):
+                proc.stdin.close()
 
     async def close(self) -> None:
         """优雅关：关 stdin 让 pi 自己收尾，超时才升级到 TERM / KILL。"""

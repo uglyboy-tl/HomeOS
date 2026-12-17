@@ -375,6 +375,7 @@ def test_write_on_dead_process_is_pi_error(fake_pi):
     async def run():
         client = rpc.RpcClient(rpc.LaunchSpec(thinking="off"))
         await client.start()
+        assert client._proc is not None
         client._proc.kill()
         await client._proc.wait()
         with pytest.raises(rpc.PiError):
@@ -388,6 +389,7 @@ def test_events_end_after_closed(fake_pi):
     async def run():
         client = rpc.RpcClient(rpc.LaunchSpec(thinking="off"))
         await client.start()
+        assert client._proc is not None
         client._proc.kill()
         await client._proc.wait()
         kinds = [event.kind async for event in client.events()]
