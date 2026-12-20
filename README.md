@@ -22,7 +22,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 | 联网 | `search` / `fetch` 由 `docker/pi-ext/web-search` 提供：零 key（Exa 公开端点），配 `EXA_API_KEY` 走官方 REST |
 | 播报 | 去 markdown + 截断 200 字，设备由 `mijia.yaml` 的 `tts.did` 决定；`speech.quiet` 时段内不发声，返回里多一个 `skipped: quiet_hours` |
 | 语音 | Azure 流式识别，`partial` / `final` / `error` 三类帧（前端入口已移除，接口保留） |
-| 音乐 | python-mpd2；crontab 的定时播放/音量已全部切到接口；重建列表时同时写 Jellyfin 的 `.m3u8`（跳过 `Playlists` 目录） |
+| 音乐 | python-mpd2；crontab 的定时播放/音量已全部切到接口；重建列表时同时写 Jellyfin 的 `.m3u8`（跳过 `Playlists` 与 `downloads` 目录） |
 | 通知 | 只推 Gotify；要出声另外调 `/api/speech` |
 | 监控 | Beszel 只读账号 |
 | 用量 | `GET /api/agent/usage?provider=`：`opencode-go`（默认，没配 key 时用已配的那个）返三档额度窗口（`kind: quota`），`deepseek` 返账户余额（`kind: balance`） |

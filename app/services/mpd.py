@@ -17,7 +17,10 @@ from ..lib import health
 log = logging.getLogger("homeos.mpd")
 
 NO_EXIST = 50  # MPD 的 ACK 错误码：找不到列表/曲目/目录
-PLAYLISTS_DIR = "playlists"  # 曲库顶层里放 Jellyfin m3u8 的输出目录（名字不分大小写），不是歌单目录
+EXCLUDED_DIRS = {
+    "playlists",
+    "downloads",
+}  # 曲库顶层不参与重建（大小写不敏感）：m3u8 输出目录与下载目录
 
 _SYNC_LOCK = threading.Lock()
 
@@ -171,7 +174,7 @@ def library_rebuild() -> dict:
             dirs = [
                 row["directory"]
                 for row in client.lsinfo()
-                if "directory" in row and row["directory"].rstrip("/").lower() != PLAYLISTS_DIR
+                if "directory" in row and row["directory"].rstrip("/").lower() not in EXCLUDED_DIRS
             ]
             tracks, skipped = 0, []
             for directory in dirs:
