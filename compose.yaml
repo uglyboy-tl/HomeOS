@@ -19,6 +19,7 @@ services:
       - ./config:/app/config # 人的配置：服务、设备表、模式表、pi 模型与设置
       - homeos-sessions:/data/sessions # 会话落命名卷，跨 down/up 与镜像升级都在
       - ${XDG_CONFIG_HOME:-${HOME}/.config}/mijia-api:/data/.config/mijia-api # 登录态要人扫码，放卷外才换得动
+      - /srv/Media/Music/Playlists:/data/playlists # 重建曲库时写 Jellyfin 的 m3u8
       # 想用自己的 web/（含 .pi/ 项目设置、自定义静态资源）时取消注释，建议只读。
       # 注意：它会盖住镜像里的 .cc-safety-net/，所以宿主 web/ 要自带 policy.json：
       # - ${HOMEOS_WEB:-../web}:/app/web:ro
