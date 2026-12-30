@@ -15,7 +15,7 @@ mpd:
   port: 6600
 
 azure_asr:
-  endpoint: "eastasia.stt.speech.microsoft.com" # 区域域名，不带 wss://
+  endpoint: "eastasia.stt.speech.microsoft.com" # 区域域名，不带 https:// 与路径
   api_key: ""
   lang: "zh-CN" # 只认完整 locale，裸 zh 会 400
 

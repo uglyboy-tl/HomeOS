@@ -49,7 +49,7 @@ speech:
 | `gotify.url` / `token` | 播报通知用；缺任一项该功能不可用 |
 | `beszel.url` / `user` / `password` | 本机指标用；缺任一项该功能不可用 |
 | `mpd.host` / `port` | 无密码；`port` 留空 = 6600 |
-| `azure_asr.endpoint` / `api_key` / `lang` | `endpoint` 不带 `wss://`；`lang` 必须是完整 locale（裸 `zh` 会 400） |
+| `azure_asr.endpoint` / `api_key` / `lang` | `endpoint` 只写区域域名（不带 `https://` 与路径）；`lang` 必须是完整 locale（裸 `zh` 会 400） |
 | `speech.quiet` | 不播报的时段，`"20:00-07:00"` 这种写法（跨零点照写，起止相等算写错）；留空 = 全天可播 |
 
 - **只有 `mpd.port`、`azure_asr.endpoint`、`azure_asr.lang` 有内置默认值**，删掉或留空回落到

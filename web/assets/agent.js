@@ -6,9 +6,18 @@
   const form = document.querySelector('.agent-say');
   const say = form && form.querySelector('textarea');
   const fresh = document.querySelector('.agent-new');
+  const mic = document.querySelector('.agent-mic');
   const send = document.querySelector('.agent-send');
   // 图标固定在 HTML 里，切换只看发送键上的 is-stop（CSS 做），这里不碰
-  if (!tabs || !log || !form || !say || !fresh || !send) return;
+  if (!tabs || !log || !form || !say || !fresh || !mic || !send) return;
+
+  // 麦克风键默认不画：/api/info 说 asr 配好了才放出来，没配就一直没有（不留首帧闪）
+  fetch('/api/info')
+    .then((resp) => (resp.ok ? resp.json() : null))
+    .then((info) => {
+      if (info && !(info.disabled || {}).asr) mic.hidden = false;
+    })
+    .catch(() => {});
 
   let MODES = []; // [{id,label,hint}]，来自 /api/info/agent
   const WORKING = '正在工作…';
@@ -147,7 +156,9 @@
   /* 忙的时候发送键变成停止键：同一个位置两个作用，不额外占地方 */
   function setBusy(on) {
     busy = on;
+    if (on) endVoice(); // 忙碌时丢弃正在录的音
     say.disabled = on;
+    mic.disabled = on;
     fresh.disabled = on;
     send.setAttribute('aria-label', on ? '停止' : '发送');
     send.classList.toggle('is-stop', on); // 两个图标由 CSS 按这个类切换
@@ -332,7 +343,164 @@
     load();
   });
 
-  say.addEventListener('input', grow);
+  /* 语音输入：点一次开始录音、再点一次结束并识别；整段上传，最终文本填进输入框，不自动发送。 */
+
+  const MIC_ERROR = '拿不到麦克风（要 https 或 localhost，并允许麦克风权限）';
+  const VOICE_RATE = 16000;
+  const MAX_VOICE_BYTES = 60 * VOICE_RATE * 2; // 60 秒 16bit 单声道
+
+  let rec = null; // { ctx, stream, chunks, bytes }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function pcm16(samples, rate) {
+    const ratio = rate / VOICE_RATE;
+    const out = new Int16Array(Math.floor(samples.length / ratio));
+    for (let i = 0; i < out.length; i += 1) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      for (let j = start; j < end; j += 1) sum += samples[j];
+      const v = Math.max(-1, Math.min(1, sum / Math.max(1, end - start)));
+      out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    return out;
+  }
+
+  async function startVoice() {
+    const state = { ctx: null, stream: null, chunks: [], bytes: 0 };
+    rec = state;
+    if (!navigator.mediaDevices) throw new Error(MIC_ERROR);
+    // Android WebView 上带约束的 getUserMedia 可能直接 OverconstrainedError，退回最宽松的再试
+    const stream = await navigator.mediaDevices
+      .getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+      .catch(() => navigator.mediaDevices.getUserMedia({ audio: true }))
+      .catch((err) => {
+        throw new Error(MIC_ERROR + '（' + (err.name || '') + '）');
+      });
+    if (rec !== state) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    state.stream = stream;
+
+    // 不指定 16000：Android 8.1 上 16k 采集会给静音流，用默认率自己重采样
+    const ctx = new AudioContext();
+    state.ctx = ctx;
+    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    // Android 上过早连接会拿到一路静音：等音轨活过来再建 source
+    const track = stream.getAudioTracks()[0];
+    if (track && track.readyState !== 'live') {
+      await Promise.race([
+        new Promise((r) => {
+          track.onunmute = r;
+        }),
+        sleep(500),
+      ]);
+    }
+    await sleep(150);
+    if (rec !== state) return; // 等待期间用户又点了停止，finishVoice 已释放
+
+    if (!ctx.audioWorklet) throw new Error('这个浏览器不支持录音');
+    await ctx.audioWorklet.addModule('/assets/recorder-worklet.js?v=18');
+    if (rec !== state) return; // 加载模块期间用户点了停止
+    const src = ctx.createMediaStreamSource(stream);
+    const sink = ctx.createGain();
+    sink.gain.value = 0; // 别把麦克风回放到喇叭
+    const node = new AudioWorkletNode(ctx, 'homeos-recorder');
+    const rate = ctx.sampleRate;
+    node.port.onmessage = (e) => {
+      if (rec !== state) return; // 停止时队列里可能还剩一帧
+      const pcm = pcm16(e.data, rate);
+      if (state.bytes + pcm.byteLength > MAX_VOICE_BYTES) {
+        stopVoice('说得太长了（最多 60 秒）');
+        return;
+      }
+      state.chunks.push(new Uint8Array(pcm.buffer));
+      state.bytes += pcm.byteLength;
+    };
+    node.port.postMessage({ on: true });
+    src.connect(node);
+    node.connect(sink);
+    sink.connect(ctx.destination);
+  }
+
+  function wavBlob(chunks) {
+    const len = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const head = new Uint8Array(44);
+    const view = new DataView(head.buffer);
+    const tag = (at, s) => {
+      for (let i = 0; i < s.length; i += 1) view.setUint8(at + i, s.charCodeAt(i));
+    };
+    tag(0, 'RIFF');
+    tag(8, 'WAVE');
+    tag(12, 'fmt ');
+    tag(36, 'data');
+    view.setUint32(4, 36 + len, true);
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // 单声道
+    view.setUint32(24, VOICE_RATE, true);
+    view.setUint32(28, VOICE_RATE * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    view.setUint32(40, len, true);
+    return new Blob([head, ...chunks], { type: 'audio/wav' });
+  }
+
+  function endVoice() {
+    const cur = rec;
+    rec = null;
+    mic.setAttribute('aria-pressed', 'false');
+    if (!cur) return null;
+    if (cur.stream) for (const track of cur.stream.getTracks()) track.stop();
+    if (cur.ctx) cur.ctx.close().catch(() => {});
+    return cur;
+  }
+
+  function stopVoice(error) {
+    const cur = endVoice();
+    if (error) fail(error);
+    else if (cur) say.focus();
+  }
+
+  async function finishVoice() {
+    const cur = endVoice();
+    if (!cur) return;
+    if (!cur.bytes) return fail('没听到内容，再说一次');
+    const placeholder = say.placeholder;
+    say.placeholder = '识别中…';
+    mic.disabled = true;
+    try {
+      const resp = await fetch('/api/asr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'audio/wav' },
+        body: wavBlob(cur.chunks),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error((data.error && data.error.message) || 'HTTP ' + resp.status);
+      }
+      const text = (data.text || '').trim();
+      if (busy) return; // 上传期间已开始新一轮，识别结果丢弃
+      if (!text) return fail('没识别到内容，再说一次');
+      const sep = /[A-Za-z0-9]$/.test(say.value) && /^[A-Za-z0-9]/.test(text) ? ' ' : '';
+      say.value += sep + text;
+      grow();
+      say.focus();
+    } catch (err) {
+      if (!busy) fail('识别失败：' + err.message);
+    } finally {
+      say.placeholder = placeholder;
+      mic.disabled = busy;
+    }
+  }
+
+  mic.addEventListener('click', () => {
+    if (rec) return finishVoice();
+    mic.setAttribute('aria-pressed', 'true');
+    startVoice().catch((err) => stopVoice(err.message || MIC_ERROR));
+  });
 
   fresh.addEventListener('click', async () => {
     invalidate();

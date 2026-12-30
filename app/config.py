@@ -41,7 +41,7 @@ BESZEL_TIMEOUT = 5.0
 MPD_CONNECT_TIMEOUT = 3.0
 MPD_TIMEOUT = 10.0
 MPD_SYNC_TIMEOUT = 60.0  # update 与重建列表共用一个预算
-ASR_TIMEOUT = 10.0
+ASR_TIMEOUT = 30.0
 USAGE_TIMEOUT = 10.0
 
 # agent 内核：二进制、agent 目录、扩展可以用环境变量指到本机那份（路径属于部署差异）

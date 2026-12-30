@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI
 
 from . import config
-from .lib import errors, headers, health, logs, shutdown, sockets
+from .lib import errors, headers, health, logs, shutdown
 from .lib.security import local_or_token
 from .routes import agent, asr, info, metrics, mijia, mpd, notify, pages, ready, speech, usage
 from .services import agent as agent_service
@@ -19,6 +19,7 @@ TAGS = [
     {"name": "info", "description": "描述与诊断：只报事实，不执行能力"},
     {"name": "mijia", "description": "设备值与开关"},
     {"name": "speech", "description": "让音箱念一句"},
+    {"name": "asr", "description": "语音识别（整段音频）"},
     {"name": "mpd", "description": "播放控制与曲库"},
     {"name": "notify", "description": "推一条 Gotify 通知"},
     {"name": "metrics", "description": "NAS 本机指标"},
@@ -49,7 +50,6 @@ async def lifespan(_app: FastAPI):
 
 def _install_handlers(app: FastAPI) -> None:
     errors.install(app)  # 统一 {"error": {code, message}}
-    sockets.install(app)
     agent.install_error_handlers(app)  # 未知模式 / 忙 / 崩溃等 agent 自己的错误码
 
 

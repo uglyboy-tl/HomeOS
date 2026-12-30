@@ -1,42 +1,104 @@
-"""语音识别：帧格式、事件解析、会话与真 WS 服务端的往返（不连 Azure）。"""
+"""语音识别：整段 WAV 校验、Azure 请求与 HTTP 路由（不连 Azure）。"""
 
-import asyncio
-import json
+import io
+import wave
 
+import httpx
 import pytest
-import websockets
-from fastapi.testclient import TestClient
 
 from app import config
-from app.main import app
 from app.services import asr
 
 
-def test_audio_frame_layout():
-    frame = asr.audio_frame(b"\x01\x02\x03", "rid123")
-    size = int.from_bytes(frame[:2], "big")
-    head = frame[2 : 2 + size].decode()
-    assert "Path:audio" in head
-    assert "X-RequestId:rid123" in head  # 一轮共用同一个 id，换 id 云端会当成新的一轮
-    assert "Content-Type:audio/x-wav" in head
-    assert frame[2 + size :] == b"\x01\x02\x03"
+def _wav(seconds: float = 0.1, rate: int = 16000, channels: int = 1, width: int = 2) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(width)
+        w.setframerate(rate)
+        w.writeframes(b"\x00\x00" * int(rate * seconds) * channels)
+    return buf.getvalue()
 
 
-def test_config_frame_is_json_after_blank_line():
-    raw = asr._text_frame("speech.config", {"context": {}})
-    head, blank, body = raw.partition("\r\n\r\n")
-    assert "Path:speech.config" in head and blank == "\r\n\r\n"
-    assert json.loads(body) == {"context": {}}
-
-
-def test_parse_server_frame():
-    raw = (
-        "X-RequestId:x\r\nPath:speech.hypothesis\r\nContent-Type:application/json\r\n\r\n"
-        '{"Text": "你好"}'
+def _response(payload: object, status: int = 200) -> httpx.Response:
+    return httpx.Response(
+        status, json=payload, request=httpx.Request("POST", "https://asr.example")
     )
-    assert asr.parse_server_frame(raw) == ("speech.hypothesis", {"Text": "你好"})
-    assert asr.parse_server_frame("Path:turn.end") == ("turn.end", None)
-    assert asr.parse_server_frame("Path:speech.phrase\r\n\r\nnot json") == ("speech.phrase", None)
+
+
+def test_recognize_posts_wav_with_key_and_returns_text(monkeypatch):
+    seen = {}
+    audio = _wav()
+
+    def fake_post(url, **kwargs):
+        seen.update(url=url, **kwargs)
+        return _response({"RecognitionStatus": "Success", "DisplayText": "把灯关掉。"})
+
+    monkeypatch.setattr(asr.httpx, "post", fake_post)
+    assert asr.recognize(audio) == "把灯关掉。"
+    assert seen["url"] == (
+        "https://asr.example/speech/recognition/conversation/cognitiveservices/v1"
+    )
+    assert seen["params"] == {"language": "zh-CN", "format": "simple"}
+    assert seen["headers"]["Ocp-Apim-Subscription-Key"] == "asr-key"
+    assert seen["headers"]["Content-Type"] == "audio/wav; codecs=audio/pcm; samplerate=16000"
+    assert seen["content"] == audio
+    assert seen["timeout"] == config.ASR_TIMEOUT
+
+
+def test_no_match_returns_empty_text(monkeypatch):
+    monkeypatch.setattr(
+        asr.httpx, "post", lambda *_a, **_k: _response({"RecognitionStatus": "NoMatch"})
+    )
+    assert asr.recognize(_wav()) == ""
+
+
+@pytest.mark.parametrize(
+    ("audio", "message"),
+    [
+        (b"", "音频是空的"),
+        (b"not a wav", "16kHz 单声道 16bit"),
+        (_wav(channels=2), "16kHz 单声道 16bit"),
+        (_wav(width=1), "16kHz 单声道 16bit"),
+        (_wav(rate=8000), "16kHz 单声道 16bit"),
+        (_wav(seconds=61), "最多 60 秒"),
+        (_wav()[:-10], "音频数据不完整"),
+        (b"x" * (asr.MAX_WAV_BYTES + 1), "最多 60 秒"),
+    ],
+)
+def test_bad_audio_is_rejected_locally(audio, message):
+    with pytest.raises(ValueError, match=message):
+        asr.recognize(audio)
+
+
+def test_upstream_connect_error_is_asr_error(monkeypatch):
+    def boom(*_a, **_k):
+        raise httpx.ConnectError("连不上")
+
+    monkeypatch.setattr(asr.httpx, "post", boom)
+    with pytest.raises(asr.AsrError, match="识别服务失败"):
+        asr.recognize(_wav())
+
+
+def test_upstream_http_error_is_asr_error(monkeypatch):
+    monkeypatch.setattr(
+        asr.httpx, "post", lambda *_a, **_k: _response({"error": "bad"}, status=500)
+    )
+    with pytest.raises(asr.AsrError, match="识别服务失败"):
+        asr.recognize(_wav())
+
+
+def test_upstream_non_json_is_asr_error(monkeypatch):
+    resp = httpx.Response(200, text="oops", request=httpx.Request("POST", "https://asr.example"))
+    monkeypatch.setattr(asr.httpx, "post", lambda *_a, **_k: resp)
+    with pytest.raises(asr.AsrError, match="看不懂"):
+        asr.recognize(_wav())
+
+
+def test_upstream_non_object_json_is_asr_error(monkeypatch):
+    monkeypatch.setattr(asr.httpx, "post", lambda *_a, **_k: _response(["not", "an", "object"]))
+    with pytest.raises(asr.AsrError, match="看不懂"):
+        asr.recognize(_wav())
 
 
 def test_missing_key_is_a_config_error(monkeypatch):
@@ -45,238 +107,79 @@ def test_missing_key_is_a_config_error(monkeypatch):
         config.require("azure_asr.endpoint", "azure_asr.api_key")
 
 
-def test_session_round_trip(monkeypatch):
-    """对着一个假的 Azure WS 跑一遍：config → 音频帧 → hypothesis → phrase → turn.end。"""
-    seen = {"config": False, "audio": 0, "ids": set()}
-
-    async def handler(ws):
-        async for message in ws:
-            if isinstance(message, str):
-                seen["config"] = seen["config"] or "speech.config" in message
-                continue
-            size = int.from_bytes(message[:2], "big")
-            head = message[2 : 2 + size].decode()
-            seen["ids"].add(next(p for p in head.split("\r\n") if p.startswith("X-RequestId:")))
-            seen["audio"] += len(message) - 2 - size
-            if len(message) - 2 - size == 0:  # 空帧 = 说完了
-                await ws.send(asr._text_frame("speech.hypothesis", {"Text": "把灯"}))
-                await ws.send(
-                    asr._text_frame(
-                        "speech.phrase",
-                        {"RecognitionStatus": "Success", "DisplayText": "把灯关掉。"},
-                    )
-                )
-                await ws.send("Path:turn.end\r\n\r\n")
-
-    async def main():
-        async with websockets.serve(handler, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
-            monkeypatch.setattr(config, "ASR_KEY", "k")
-            monkeypatch.setattr(config, "ASR_HOST", "127.0.0.1")
-            monkeypatch.setattr(
-                asr, "_stream_url", lambda: f"ws://127.0.0.1:{port}/stt?language=zh-CN"
-            )
-            partials = []
-
-            async def on_partial(text):
-                partials.append(text)
-
-            async with asr.Session(on_partial) as session:
-                await session.send(b"\x00\x01" * 1600)
-                text = await session.finish()
-            return partials, text
-
-    partials, text = asyncio.run(main())
-    assert seen["config"] is True
-    assert seen["audio"] == 3200 + 0
-    assert len(seen["ids"]) == 1  # 整轮共用同一个 id（每帧换 id 云端会把每帧当成新一轮）
-    assert partials == ["把灯"]
-    assert text == "把灯关掉。"
-
-
-class _FakeSession:
-    def __init__(self, on_partial, rate=asr.SAMPLE_RATE):
-        self.on_partial = on_partial
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_exc):
-        return None
-
-    async def send(self, pcm):
-        await self.on_partial("把灯")
-
-    async def finish(self, timeout=5.0):
-        return "把灯关掉。"
-
-
-def test_ws_route_pushes_partials_then_text(monkeypatch):
-    monkeypatch.setattr(asr, "Session", _FakeSession)
-    with TestClient(app).websocket_connect("/api/asr/stream") as ws:
-        ws.send_bytes(b"\x00\x01" * 100)
-        assert ws.receive_json() == {"type": "partial", "text": "把灯"}
-        ws.send_text("end")
-        assert ws.receive_json() == {"type": "final", "text": "把灯关掉。"}
-
-
-def test_ws_route_reports_missing_config(monkeypatch):
-    monkeypatch.setattr(config, "ASR_KEY", "")
-    with TestClient(app).websocket_connect("/api/asr/stream") as ws:
-        frame = ws.receive_json()
-        assert frame["type"] == "error" and frame["code"] == "not_configured"
-        assert "azure_asr.api_key" in frame["message"]
-
-
-class _ScriptedWs:
-    """按剧本吐帧的假连接：能正常收尾、能半路抛错、能一直不回话。"""
-
-    def __init__(self, frames=(), boom: Exception | None = None, hang: bool = False):
-        self.frames = list(frames)
-        self.boom = boom
-        self.hang = hang
-        self.send_boom: Exception | None = None
-        self.sent: list = []
-        self.closed = False
-
-    async def send(self, data):
-        if self.send_boom is not None:
-            raise self.send_boom
-        self.sent.append(data)
-
-    async def close(self):
-        self.closed = True
-
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        if self.frames:
-            return self.frames.pop(0)
-        if self.hang:
-            await asyncio.sleep(3600)
-        if self.boom is not None:
-            raise self.boom
-        raise StopAsyncIteration
-
-
-def _run_session(monkeypatch, ws, timeout=0.2, action=None):
-    async def connect(*_args, **_kwargs):
-        return ws
-
-    monkeypatch.setattr(websockets, "connect", connect)
-
-    async def main():
-        partials: list[str] = []
-
-        async def on_partial(text):
-            partials.append(text)
-
-        async with asr.Session(on_partial) as session:
-            if action is not None:
-                await action(session)
-            return await session.finish(timeout=timeout), partials
-
-    return asyncio.run(main())
-
-
-def test_connect_failure_is_asr_error(monkeypatch):
-    async def connect(*_args, **_kwargs):
-        raise OSError("dns 解析不了")
-
-    monkeypatch.setattr(websockets, "connect", connect)
-
-    async def main():
-        async with asr.Session(lambda _text: None):
-            pass
-
-    with pytest.raises(asr.AsrError, match="连不上识别服务"):
-        asyncio.run(main())
-
-
-def test_binary_frames_from_server_are_ignored(monkeypatch):
-    ws = _ScriptedWs([b"\x00\x01" * 10, "Path:turn.end\r\n\r\n"])
-    text, partials = _run_session(monkeypatch, ws)
-    assert text is None and partials == []
-
-
-def test_empty_hypothesis_does_not_notify(monkeypatch):
-    ws = _ScriptedWs(
-        [
-            asr._text_frame("speech.hypothesis", {"Text": "   "}),
-            asr._text_frame("speech.phrase", {"RecognitionStatus": "NoMatch"}),
-            "Path:turn.end\r\n\r\n",
-        ]
-    )
-    text, partials = _run_session(monkeypatch, ws)
-    assert partials == []
-    assert text is None, "没识别出来就是 None，不是空字符串"
-
-
-def test_read_loop_failure_surfaces_on_finish(monkeypatch):
-    ws = _ScriptedWs(boom=websockets.WebSocketException("连接被重置"))
-    with pytest.raises(asr.AsrError, match="识别连接断了"):
-        _run_session(monkeypatch, ws)
-
-
-def test_finish_timeout_is_asr_error(monkeypatch):
-    ws = _ScriptedWs(hang=True)  # 一直不回 turn.end
-    with pytest.raises(asr.AsrError, match="没回结果"):
-        _run_session(monkeypatch, ws, timeout=0.05)
-
-
-def test_send_on_broken_socket_is_asr_error(monkeypatch):
-    ws = _ScriptedWs()
-
-    async def break_it(session):
-        ws.send_boom = websockets.WebSocketException("断了")
-        await session.send(b"\x00")
-
-    with pytest.raises(asr.AsrError, match="识别连接断了"):
-        _run_session(monkeypatch, ws, action=break_it)
-
-
 def test_check_config_passes_when_configured():
     asr.check_config()  # conftest 的默认环境就是配好的
 
 
-def test_ws_route_stops_a_too_long_stream(monkeypatch):
-    monkeypatch.setattr(asr, "MAX_BYTES", 10)
-    monkeypatch.setattr(asr, "Session", _FakeSession)
-    with TestClient(app).websocket_connect("/api/asr/stream") as ws:
-        ws.send_bytes(b"\x00\x01" * 100)
-        frame = ws.receive_json()
-        assert frame == {"type": "error", "code": "too_long", "message": "说得太长了"}
+def test_route_returns_text(client, monkeypatch):
+    monkeypatch.setattr(asr, "recognize", lambda audio: "把灯关掉。")
+    resp = client.post("/api/asr", content=_wav(), headers={"Content-Type": "audio/wav"})
+    assert resp.status_code == 200
+    assert resp.json() == {"text": "把灯关掉。"}
 
 
-def test_ws_route_reports_upstream_failure(monkeypatch):
-    class _Broken(_FakeSession):
-        async def send(self, pcm):
-            raise asr.AsrError("云端的锅")
-
-    monkeypatch.setattr(asr, "Session", _Broken)
-    with TestClient(app).websocket_connect("/api/asr/stream") as ws:
-        ws.send_bytes(b"\x00\x01")
-        frame = ws.receive_json()
-        assert frame["type"] == "error"
-        assert frame["code"] == "asr_failed" and "云端的锅" in frame["message"]
+def test_route_returns_empty_text_when_nothing_recognized(client, monkeypatch):
+    monkeypatch.setattr(asr, "recognize", lambda audio: "")
+    resp = client.post("/api/asr", content=_wav(), headers={"Content-Type": "audio/wav"})
+    assert resp.status_code == 200 and resp.json() == {"text": ""}
 
 
-def test_ws_route_ignores_empty_frames(monkeypatch):
-    monkeypatch.setattr(asr, "Session", _FakeSession)
-    with TestClient(app).websocket_connect("/api/asr/stream") as ws:
-        ws.send_text("随便发点什么")  # 不是 end、也不是音频：忽略
-        ws.send_bytes(b"")
-        ws.send_bytes(b"\x00\x01" * 10)
-        assert ws.receive_json() == {"type": "partial", "text": "把灯"}
+def test_route_bad_audio_is_400(client, monkeypatch):
+    def bad(_audio):
+        raise ValueError("音频要是 16kHz 单声道 16bit 的 WAV")
+
+    monkeypatch.setattr(asr, "recognize", bad)
+    resp = client.post("/api/asr", content=b"junk", headers={"Content-Type": "audio/wav"})
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "bad_input"
 
 
-def test_ws_route_survives_client_disconnect(monkeypatch):
-    monkeypatch.setattr(asr, "Session", _FakeSession)
-    with TestClient(app).websocket_connect("/api/asr/stream") as ws:
-        ws.send_bytes(b"\x00\x01" * 10)
-        assert ws.receive_json()["type"] == "partial"
-    # 客户端走了以后再来一轮：服务端没被上一轮的断开卡住
-    with TestClient(app).websocket_connect("/api/asr/stream") as ws:
-        ws.send_bytes(b"\x00\x01" * 10)
-        assert ws.receive_json() == {"type": "partial", "text": "把灯"}
+def test_route_too_long_is_413(client, monkeypatch):
+    def too_long(_audio):
+        raise asr.TooLong("音频太长了（最多 60 秒）")
+
+    monkeypatch.setattr(asr, "recognize", too_long)
+    resp = client.post("/api/asr", content=_wav(), headers={"Content-Type": "audio/wav"})
+    assert resp.status_code == 413
+    assert resp.json()["error"]["code"] == "bad_input"
+
+
+def test_route_upstream_failure_is_503(client, monkeypatch):
+    def broken(_audio):
+        raise asr.AsrError("云端的锅")
+
+    monkeypatch.setattr(asr, "recognize", broken)
+    resp = client.post("/api/asr", content=_wav(), headers={"Content-Type": "audio/wav"})
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "unavailable"
+    assert "云端的锅" in resp.json()["error"]["message"]
+
+
+def test_route_failure_cooldown_short_circuits(client, monkeypatch):
+    """失败进冷却后，下一个请求直接 503，不再碰 Azure。"""
+    calls = {"n": 0}
+
+    def broken(_audio):
+        calls["n"] += 1
+        raise asr.AsrError("云端的锅")
+
+    monkeypatch.setattr(asr, "recognize", broken)
+    for _ in range(2):
+        resp = client.post("/api/asr", content=_wav(), headers={"Content-Type": "audio/wav"})
+        assert resp.status_code == 503
+    assert calls["n"] == 1
+
+
+def test_route_rejects_oversize_body_without_buffering_whole(client, monkeypatch):
+    seen = {"called": False}
+
+    def recognized(_audio):
+        seen["called"] = True
+        return "不该到这里"
+
+    monkeypatch.setattr(asr, "MAX_WAV_BYTES", 16)
+    monkeypatch.setattr(asr, "recognize", recognized)
+    resp = client.post("/api/asr", content=b"x" * 17, headers={"Content-Type": "audio/wav"})
+    assert resp.status_code == 413
+    assert resp.json()["error"]["code"] == "bad_input"
+    assert seen["called"] is False

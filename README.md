@@ -12,7 +12,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 |---|---|
 | `/` | 固定卡片写在 HTML 里，功能页从 `/api/info/pages` 追加；能力异常时多一行状态带 |
 | `/mijia` | 房间标签 + 开关 + 温湿度/烟感：缓存首帧、只拉当前房间、写后读回变色 |
-| `/agent` | 模式来自 `config/agents.yaml`，对话走 SSE；支持停止、新对话（语音输入入口已移除） |
+| `/agent` | 模式来自 `config/agents.yaml`，对话走 SSE；支持停止、新对话、语音输入（录完整段再识别） |
 | `/p/<slug>` | 功能页：`web/pages/<slug>/` 一个目录一页，agent 写的就是这里 |
 
 | 能力 | 现在是什么样 |
@@ -21,7 +21,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 | 智能 | pi 子进程按模式常驻，SSE 限流 4 帧/秒；`complete` 是一次性调用：带 `system` 是禁工具的纯补全，不带则用家里这套 pi（工具、扩展、技能照默认） |
 | 联网 | `search` / `fetch` 由 `docker/pi-ext/web-search` 提供：零 key（Exa 公开端点），配 `EXA_API_KEY` 走官方 REST |
 | 播报 | 去 markdown + 截断 200 字，设备由 `mijia.yaml` 的 `tts.did` 决定；`speech.quiet` 时段内不发声，返回里多一个 `skipped: quiet_hours` |
-| 语音 | Azure 流式识别，`partial` / `final` / `error` 三类帧（前端入口已移除，接口保留） |
+| 语音 | Azure 一次性识别：`POST /api/asr` 收整段 WAV（≤60 秒），只回最终文本 |
 | 音乐 | python-mpd2；crontab 的定时播放/音量已全部切到接口；重建列表时同时写 Jellyfin 的 `.m3u8`（跳过 `Playlists` 与 `downloads` 目录） |
 | 通知 | 只推 Gotify；要出声另外调 `/api/speech` |
 | 监控 | Beszel 只读账号 |
@@ -41,8 +41,8 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 
 | 类型 | 给谁 | 能不能加 worker |
 |---|---|---|
-| 通用能力（`/api/mijia/*`、`/api/mpd/*`、`/api/notify`、`/api/speech`、`/api/metrics`、`/api/agent/complete`、`/api/agent/usage`） | 局域网其他应用，**只加不改** | 可以（无状态；`complete` 不带 `system` 时有文件与命令能力，不算纯无状态） |
-| 会话型（`/api/agent/{prompt,abort,new-session,turn,stream}`、`/api/asr/stream`） | 只给自家页面 | **不行**：状态与常驻 pi 进程在内存里，SSE 订阅同一份快照 |
+| 通用能力（`/api/mijia/*`、`/api/mpd/*`、`/api/notify`、`/api/speech`、`/api/asr`、`/api/metrics`、`/api/agent/complete`、`/api/agent/usage`） | 局域网其他应用，**只加不改** | 可以（无状态；`complete` 不带 `system` 时有文件与命令能力，不算纯无状态） |
+| 会话型（`/api/agent/{prompt,abort,new-session,turn,stream}`） | 只给自家页面 | **不行**：状态与常驻 pi 进程在内存里，SSE 订阅同一份快照 |
 | 描述型（`/api/info/*`） | 任何客户端，先看它再决定要不要发执行命令 | 可以 |
 | 页面私有（`/`、`/mijia`、`/agent`、`/p/<slug>`、静态资源） | 只有自家前端 | 可以 |
 

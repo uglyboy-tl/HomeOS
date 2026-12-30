@@ -19,6 +19,7 @@ API_ROUTES = {
     ("GET", "/api/agent/stream"),
     ("GET", "/api/agent/turn"),
     ("GET", "/api/agent/usage"),
+    ("POST", "/api/asr"),
     ("GET", "/api/info"),
     ("GET", "/api/info/agent"),
     ("GET", "/api/info/agent/state"),

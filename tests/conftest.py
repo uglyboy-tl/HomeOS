@@ -165,10 +165,10 @@ def clock(monkeypatch) -> Clock:
 
     from app.lib import health
     from app.routes import agent as agent_routes
-    from app.services import asr, mijia, mpd
+    from app.services import mijia, mpd
 
     ticking = Clock()
-    modules = [health, mijia, mpd, asr, agent_routes]
+    modules = [health, mijia, mpd, agent_routes]
     modules.append(importlib.import_module("app.services.agent.runtime"))
     for module in modules:
         monkeypatch.setattr(module, "time", ticking)

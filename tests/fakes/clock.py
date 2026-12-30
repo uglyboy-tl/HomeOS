@@ -1,6 +1,6 @@
 """可控时钟：接管 time.monotonic / time.time / time.perf_counter，其余属性转发真模块。
 
-用法：`clock` fixture 会把它装进所有用时间的 app 模块（health、runtime、mijia、mpd、asr、路由），
+用法：`clock` fixture 会把它装进所有用时间的 app 模块（health、runtime、mijia、mpd、路由），
 测试里 `clock.advance(400)` 就能跳过 TTL，不用真 sleep。
 """
 

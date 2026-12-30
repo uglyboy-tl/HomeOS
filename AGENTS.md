@@ -84,11 +84,10 @@ Alpine 本地副本，功能页不得引）、页面只写 `rem`。
 - **米家缓存分层**：开关 3s 内存、温湿度 300s、烟感 900s，后两者落盘 `/data/mijia/state.json`；
   读失败退回旧值并标 `stale`。落盘是为了同一次运行内多房间共享一次云读取。
 - **`get_devices_list` 只调一次**（约 0.8s，缓存成常量）：新增设备要重启服务。
-- **前端语音入口已移除**（2026-12，Azure 实时识别按音频时长计费）：`/api/asr/stream`、`/api/speech`
-  与 `services/asr.py`、`services/speech.py` 都在，只是页面不再调；恢复前端看 git 历史。
-  原先的约定仍然成立：播报由调用方发起（页面已不调），去 markdown、截断 200 字、静音判定都在 `services/speech.py`；
-  一轮音频必须共用同一个 `X-RequestId`，每帧换 id 云端只回 `turn.start`；语音只在桌面/常规浏览器可用
-  （inkPalm 的 EinkBro 交付音频会丢块）。
+- **语音识别只做非实时**（2026-12，Azure 实时流式按音频时长计费已移除）：助手页录完整段 WAV 后
+  `POST /api/asr`，只回最终文本，不再有 `/api/asr/stream` 与 `X-RequestId` 约定；
+  播报由调用方发起（页面不再调 `/api/speech`），去 markdown、截断 200 字、静音判定都在 `services/speech.py`；
+  语音只在桌面/常规浏览器可用（inkPalm 的 EinkBro 交付音频会丢块）。
 - **pi 的 RPC 是行列协议**：按 `\n` 切 JSON，`response` 按键 id 对，其余是事件；
   `--extension` 路径按 cwd 解析，必须传绝对路径。
 - **米家重新登录必须人扫码**；登录态与对话会话都在 `/data` 的卷里，重启不丢。

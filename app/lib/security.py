@@ -80,7 +80,7 @@ def local_or_token(
     """容器自己的进程（含 agent）读家里状态免令牌；写、外部、自己的排障接口都要令牌。"""
     forwarded = any(name in request.headers for name in FORWARDED)
     direct = bool(request.client) and request.client.host in LOOPBACK and not forwarded
-    # WS 的 scope 没有 method；取不到就当非只读，落到 require_auth
+    # 非 HTTP scope 取不到 method，当非只读处理
     reading = request.scope.get("method") in READ_ONLY
     if direct and reading and not request.url.path.startswith(NO_BYPASS_PREFIXES):
         return
