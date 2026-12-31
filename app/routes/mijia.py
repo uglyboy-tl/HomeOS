@@ -3,6 +3,7 @@
 全部 sync def：mijiaAPI 一次读回约 1 秒，async def 会堵住事件循环。"""
 
 import logging
+from collections.abc import Callable
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict
@@ -24,7 +25,7 @@ class PowerReq(BaseModel):
     on: bool
 
 
-def _call(fn, *args):
+def _call(fn: Callable[..., dict], *args: object) -> dict:
     """领域错误 → HTTP；顺手把这次调用的结果回写进可用性缓存。"""
     try:
         out = fn(*args)

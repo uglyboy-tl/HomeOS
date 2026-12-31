@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import threading
 import time
@@ -12,18 +11,24 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from .. import config
 from ..lib import health
 
+mijiaAPI: Any
+mijiaDevice: Any
+_IMPORT_ERROR: Exception | None
 try:
-    from mijiaAPI import mijiaAPI, mijiaDevice
+    from mijiaAPI import mijiaAPI as _mijiaAPI
+    from mijiaAPI import mijiaDevice as _mijiaDevice
 except Exception as e:  # noqa: BLE001 — 没装、装坏了：只有米家页不可用
     mijiaAPI = mijiaDevice = None
-    _IMPORT_ERROR: Exception | None = e
+    _IMPORT_ERROR = e
 else:
+    mijiaAPI, mijiaDevice = _mijiaAPI, _mijiaDevice
     _IMPORT_ERROR = None
 
 # 缓存时长（秒）。温湿度、烟感变化慢 + 烟感是 BLE 设备，少读省电
@@ -41,7 +46,7 @@ _client_lock = threading.Lock()
 _device_locks: dict[str, threading.RLock] = {}
 _disk: dict = {}
 _dirty = False  # 缓存有新增才落盘，别每个请求都重写文件
-_api = None
+_api: Any = None
 _devices: dict = {}
 
 
@@ -136,9 +141,9 @@ def _parse(doc) -> dict:
             item = _device(device_name, raw, where)
             full_id = f"{room_name}{SEP}{device_name}"
             item["id"] = full_id
-            bucket = sensors if "kind" in item else switches
-            bucket[full_id] = item
-            room["sensors" if "kind" in item else "switches"].append(item)
+            sensor = "kind" in item
+            (sensors if sensor else switches)[full_id] = item
+            room["sensors" if sensor else "switches"].append(item)
         rooms.append(room)
     return {"rooms": rooms, "switches": switches, "sensors": sensors, "tts": _tts(doc)}
 
@@ -165,13 +170,15 @@ def _load_table() -> dict:
 
 def _load_disk() -> None:
     # 没缓存、文件坏了、或版本对不上：当空缓存跑
-    with contextlib.suppress(OSError, ValueError, TypeError):
+    try:
         doc = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
-        if isinstance(doc, dict) and doc.get("version") == CACHE_VERSION:
-            entries = doc.get("entries")
-            if isinstance(entries, dict):
-                with _cache_lock:  # 读路径拿的是这把锁，写也得是它
-                    _disk.update(entries)
+    except (OSError, ValueError, TypeError):
+        return
+    if isinstance(doc, dict) and doc.get("version") == CACHE_VERSION:
+        entries = doc.get("entries")
+        if isinstance(entries, dict):
+            with _cache_lock:  # 读路径拿的是这把锁，写也得是它
+                _disk.update(entries)
 
 
 def _save_disk() -> None:
@@ -194,30 +201,35 @@ def _save_disk() -> None:
             _dirty = True  # 没写成，下回再试
 
 
+def _entry(key: str) -> dict | None:
+    with _cache_lock:
+        raw = _disk.get(key)
+    if not isinstance(raw, dict):
+        return None
+    if not isinstance(raw.get("v"), dict) or not isinstance(raw.get("ts"), (int, float)):
+        return None
+    return raw
+
+
 def _cached(key: str, ttl: float, fetch: Callable[[], dict]) -> dict:
     """带落盘缓存的读：新鲜就用缓存，过期才调云接口；调失败退回旧值并标记 stale。"""
-    with _cache_lock:
-        entry = _disk.get(key)
-        ok = isinstance(entry, dict) and isinstance(entry.get("v"), dict)
-        if not (ok and isinstance(entry.get("ts"), (int, float))):
-            entry = None
-        fresh = entry is not None and time.time() - entry["ts"] < ttl
-    if fresh:
+    global _dirty
+    entry = _entry(key)
+    if entry is not None and time.time() - entry["ts"] < ttl:
         return entry["v"]
     try:
         value = fetch()
     except Exception:
-        if entry:
+        if entry is not None:
             return {**entry["v"], "stale": True}
         raise
-    global _dirty
     with _cache_lock:
         _disk[key] = {"ts": time.time(), "v": value}
         _dirty = True
     return value
 
 
-def _client():
+def _client() -> Any:
     """懒加载 mijiaAPI：没登录/没装也只影响米家页，不影响别的页面。"""
     global _api
     if _api is not None:
@@ -248,7 +260,7 @@ def _device_lock(did: str) -> threading.RLock:
         return _device_locks.setdefault(did, threading.RLock())
 
 
-def _dev(did: str):
+def _dev(did: str) -> Any:
     with _cache_lock:
         dev = _devices.get(did)
     if dev is not None:
@@ -263,7 +275,7 @@ def _dev(did: str):
         return dev
 
 
-def _read(did: str, prop: str):
+def _read(did: str, prop: str) -> Any:
     with _device_lock(did):
         return _dev(did).get(prop)
 
@@ -303,21 +315,14 @@ def devices() -> dict:
     """设备清单（纯数据，不碰云），任何前端都用这一份，排版由它自己定。"""
     table = _load_table()
     rooms = [{"id": room["id"], "name": room["label"]} for room in table["rooms"]]
+
+    def item(entry: dict, room_id: str, kind: str) -> dict:
+        return {"id": entry["id"], "name": entry["label"], "room": room_id, "kind": kind}
+
     items = []
     for room in table["rooms"]:
-        for sw in room["switches"]:
-            items.append(
-                {"id": sw["id"], "name": sw["label"], "room": room["id"], "kind": "switch"}
-            )
-        for sensor in room["sensors"]:
-            items.append(
-                {
-                    "id": sensor["id"],
-                    "name": sensor["label"],
-                    "room": room["id"],
-                    "kind": sensor["kind"],
-                }
-            )
+        items.extend(item(sw, room["id"], "switch") for sw in room["switches"])
+        items.extend(item(sensor, room["id"], sensor["kind"]) for sensor in room["sensors"])
     return {"rooms": rooms, "devices": items}
 
 
@@ -356,12 +361,16 @@ def _read_one(fn: Callable[[dict], dict], item: dict) -> dict:
 SAY_ACTION = "play-text"  # miot 里“念一段话”的动作名，各家音箱一致
 
 
+def _tts_did() -> str:
+    tts = _load_table()["tts"]
+    if tts is None:
+        raise config.NotConfigured("没配播报喇叭：填 config/mijia.yaml 顶层的 tts")
+    return str(tts["did"])
+
+
 def speak(text: str, device: str = "") -> dict:
     """把已经处理好的文本推给喇叭；device 为空就用设备表里的 tts.did。云端没有播放回执。"""
-    did = device
-    if not did:
-        check_tts()  # 同一句“没配喇叭”不在两个地方各写一遍
-        did = str(_load_table()["tts"]["did"])
+    did = device or _tts_did()
     _client()
     with _device_lock(did):
         # 参数名必须是 `in`：动作走 /miotspec/action，放 `value` 会被回“参数个数不匹配”
@@ -401,8 +410,7 @@ def check_table() -> None:
 
 def check_tts() -> None:
     """静态：设备表顶层有没有播报喇叭（没有就没有播报这个能力）。"""
-    if _load_table()["tts"] is None:
-        raise config.NotConfigured("没配播报喇叭：填 config/mijia.yaml 顶层的 tts")
+    _tts_did()
 
 
 def check_cloud() -> None:
