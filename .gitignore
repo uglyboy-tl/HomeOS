@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+.winc/
 
 # 本机开发的数据与密钥
 .devdata/
