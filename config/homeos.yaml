@@ -9,6 +9,7 @@ beszel:
   url: ""
   user: "" # 只读账号
   password: ""
+  default_system_id: "" # 不传 ?system= 时读这台；留空则调用方必须显式指定
 
 mpd:
   host: "" # 同 traefik 网络时可写容器名 mpd

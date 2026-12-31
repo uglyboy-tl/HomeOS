@@ -26,6 +26,7 @@ API_ROUTES = {
     ("GET", "/api/info/mijia"),
     ("GET", "/api/info/pages"),
     ("GET", "/api/metrics"),
+    ("GET", "/api/metrics/systems"),
     ("PUT", "/api/mijia/power"),
     ("GET", "/api/mijia/values"),
     ("POST", "/api/mpd/library/rebuild"),
@@ -63,6 +64,7 @@ ERROR_CODES = {
     "unauthorized",
     "unknown_device",
     "unknown_mode",
+    "unknown_system",
     "unavailable",
 }
 

@@ -22,7 +22,7 @@ TAGS = [
     {"name": "asr", "description": "语音识别（整段音频）"},
     {"name": "mpd", "description": "播放控制与曲库"},
     {"name": "notify", "description": "推一条 Gotify 通知"},
-    {"name": "metrics", "description": "NAS 本机指标"},
+    {"name": "metrics", "description": "机器指标（Beszel）"},
     {"name": "agent", "description": "助手的一次性补全与会话"},
     {"name": "health", "description": "存活检查"},
 ]

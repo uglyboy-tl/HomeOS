@@ -33,6 +33,7 @@ beszel:
   url: "http://beszel:8090"
   user: "" # 只读账号
   password: ""
+  default_system_id: "" # 不传 ?system= 时读这台
 mpd:
   host: "192.168.0.100"
   port: 6600
@@ -48,6 +49,7 @@ speech:
 |---|---|
 | `gotify.url` / `token` | 播报通知用；缺任一项该功能不可用 |
 | `beszel.url` / `user` / `password` | 本机指标用；缺任一项该功能不可用 |
+| `beszel.default_system_id` | 不传 `?system=` 时读的机器（id 可从 `/api/metrics/systems` 查）；留空则调用方必须显式指定 |
 | `mpd.host` / `port` | 无密码；`port` 留空 = 6600 |
 | `azure_asr.endpoint` / `api_key` / `lang` | `endpoint` 只写区域域名（不带 `https://` 与路径）；`lang` 必须是完整 locale（裸 `zh` 会 400） |
 | `speech.quiet` | 不播报的时段，`"20:00-07:00"` 这种写法（跨零点照写，起止相等算写错）；留空 = 全天可播 |

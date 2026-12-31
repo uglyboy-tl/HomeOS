@@ -86,6 +86,7 @@ class Beszel(_Section):
     url: str = ""
     user: str = ""
     password: str = ""
+    default_system_id: str = ""
 
 
 class Mpd(_Section):
@@ -209,7 +210,8 @@ def _quiet_window(spec: str) -> tuple[time, time] | None:
 
 
 def _apply() -> None:
-    global GOTIFY_URL, GOTIFY_TOKEN, BESZEL_URL, BESZEL_USER, BESZEL_PASSWORD, MPD_HOST, MPD_PORT
+    global GOTIFY_URL, GOTIFY_TOKEN, BESZEL_URL, BESZEL_USER, BESZEL_PASSWORD
+    global BESZEL_DEFAULT_SYSTEM_ID, MPD_HOST, MPD_PORT
     global ASR_HOST, ASR_KEY, ASR_LANG, SPEECH_QUIET, TOKEN
     global OPENCODE_GO_API_KEY, DEEPSEEK_API_KEY, OPENCODE_ORG_ID
     PROBLEMS.clear()
@@ -220,6 +222,7 @@ def _apply() -> None:
     BESZEL_URL = services.beszel.url
     BESZEL_USER = services.beszel.user
     BESZEL_PASSWORD = services.beszel.password
+    BESZEL_DEFAULT_SYSTEM_ID = services.beszel.default_system_id
     MPD_HOST = services.mpd.host
     MPD_PORT = services.mpd.port
     ASR_HOST = _host(services.azure_asr.endpoint)

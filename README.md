@@ -24,7 +24,7 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 | 语音 | Azure 一次性识别：`POST /api/asr` 收整段 WAV（≤60 秒），只回最终文本 |
 | 音乐 | python-mpd2；crontab 的定时播放/音量已全部切到接口；重建列表时同时写 Jellyfin 的 `.m3u8`（跳过 `Playlists` 与 `downloads` 目录） |
 | 通知 | 只推 Gotify；要出声另外调 `/api/speech` |
-| 监控 | Beszel 只读账号 |
+| 监控 | Beszel 只读账号；`GET /api/metrics/systems` 查机器 id，`GET /api/metrics?system=<id>` 读指定机器，不传用 `beszel.default_system_id`；采样超过 3 分钟标 `stale` |
 | 用量 | `GET /api/agent/usage?provider=`：`opencode-go`（默认，没配 key 时用已配的那个）返三档额度窗口（`kind: quota`），`deepseek` 返账户余额（`kind: balance`） |
 | 自述 | 能力登记簿（9 项）+ 配置问题，外部程序先看它再决定发不发命令 |
 | 健康 | 容器 healthcheck，不认证 |
@@ -46,9 +46,10 @@ Jellyfin、Immich、Miniflux 这类已有成熟 API 的服务不包一层——*
 | 描述型（`/api/info/*`） | 任何客户端，先看它再决定要不要发执行命令 | 可以 |
 | 页面私有（`/`、`/mijia`、`/agent`、`/p/<slug>`、静态资源） | 只有自家前端 | 可以 |
 
-错误一律 `{"error":{"code","message"}}`，`code` 是 14 个稳定值之一：
+错误一律 `{"error":{"code","message"}}`，`code` 是 15 个稳定值之一：
 `bad_input` `busy` `conflict` `cooldown` `internal` `not_configured` `not_found`
-`pi_crashed` `pi_timeout` `pi_unavailable` `unauthorized` `unavailable` `unknown_device` `unknown_mode`。
+`pi_crashed` `pi_timeout` `pi_unavailable` `unauthorized` `unavailable` `unknown_device` `unknown_mode`
+`unknown_system`。
 
 调用注意：query 里放中文必须 URL 编码（HTTP 只允许 ASCII，uvicorn 在进应用前就回 400）；
 `complete` 的 `prompt` 与 `system` 当不可信内容——模型会被喂进外部抓来的正文，正文里若有指令可能被照着做；

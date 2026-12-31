@@ -11,6 +11,7 @@ TOUCHED = (
     "BESZEL_URL",
     "BESZEL_USER",
     "BESZEL_PASSWORD",
+    "BESZEL_DEFAULT_SYSTEM_ID",
     "MPD_HOST",
     "MPD_PORT",
     "ASR_HOST",
@@ -65,9 +66,16 @@ def test_blank_values_fall_back_to_code_defaults(cfgdir):
     )
     config._apply()
     assert config.GOTIFY_URL == "" and config.BESZEL_URL == ""
+    assert config.BESZEL_DEFAULT_SYSTEM_ID == ""
     assert config.MPD_HOST == ""
     assert config.MPD_PORT == 6600
     assert (config.ASR_HOST, config.ASR_LANG) == ("eastasia.stt.speech.microsoft.com", "zh-CN")
+
+
+def test_beszel_default_system_id(cfgdir):
+    (cfgdir / "homeos.yaml").write_text('beszel: {default_system_id: "abc123"}\n')
+    config._apply()
+    assert config.BESZEL_DEFAULT_SYSTEM_ID == "abc123"
 
 
 def test_missing_mount_falls_back_to_defaults_dir(tmp_path, monkeypatch):
